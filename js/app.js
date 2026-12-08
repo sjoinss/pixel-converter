@@ -9,6 +9,10 @@ import * as Editor from './editor.js';
 import * as Pattern from './pattern.js';
 import * as Game from './game.js';
 
+// 이펙트 움직임 속도(초당 프레임) — 미리보기와 GIF가 같은 값을 쓴다
+let gifFps = +load('pixel.ui.gifFps', 15);
+if (![10, 15, 20].includes(gifFps)) gifFps = 15;
+
 const HEAD_NOTES = {
   1: '1단계 · 자를 부분과 칸 수를 정해요',
   2: '이미지는 올라가지 않고, 이 기기 안에서만 변환돼요.',
@@ -304,7 +308,17 @@ $('#m-cmp').addEventListener('click', (e) => {
   e.currentTarget.textContent = showOrigM ? '결과 보기' : '원본 보기';
   applyCmp();
 });
-$('#m-cmp2')?.addEventListener('click', () => $('#m-cmp').click());
+$('#m-cmp2').addEventListener('click', () => $('#m-cmp').click());
+// 모바일 저장 바: 접기/펼치기 (기본 접힘)
+const foldBtn = $('#m-save-fold');
+function setFold(openNow) {
+  foldBtn.setAttribute('aria-expanded', String(openNow));
+  $('#m-save-body').hidden = !openNow;
+  $('#m-save-fold-lbl').textContent = openNow ? '저장 메뉴 접기' : '저장 메뉴 펼치기';
+  save('pixel.ui.mSaveOpen', openNow);
+}
+foldBtn.addEventListener('click', () => setFold(foldBtn.getAttribute('aria-expanded') !== 'true'));
+setFold(load('pixel.ui.mSaveOpen', false));
 $('#cmp-range').addEventListener('input', (e) => {
   const v = e.target.value;
   e.target.closest('.pv-outer').style.setProperty('--cmp', v + '%');
@@ -513,7 +527,7 @@ function drawFxAt(t) {
 function fxFrame(now) {
   fxRaf = requestAnimationFrame(fxFrame);
   if (!S.result) return;
-  const t = Math.floor(((now - fxT0) / 1000) * FPS) / FPS;
+  const t = Math.floor(((now - fxT0) / 1000) * gifFps) / gifFps;
   if (t === lastT) return;
   lastT = t;
   drawFxAt(t);
@@ -541,8 +555,6 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) stopF
 let fmt = load('pixel.ui.fmt', 'png');
 let scale = +load('pixel.ui.pngScale', 8);
 let gifLen = +load('pixel.ui.gifLen', 3);
-let gifFps = +load('pixel.ui.gifFps', 15);
-if (![10, 15, 20].includes(gifFps)) gifFps = 15;
 const fmtSetters = $$('.fmt-seg').map((el) => segmented(el, fmt, (v) => setFmt(v)));
 function setFmt(v) {
   if (v === 'gif' && !anyOn(S.fx)) { fmtSetters.forEach((s) => s(fmt)); setSaveStatus('✕ GIF는 움직이는 이펙트가 있어야 만들 수 있어요. 「이펙트」 탭에서 효과를 켜 주세요.', true); return; }

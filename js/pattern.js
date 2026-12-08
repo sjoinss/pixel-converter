@@ -4,6 +4,7 @@ import { S } from './state.js';
 import { compact, sortByLuma } from './engine.js';
 import { canvasesToPdf } from './pdf.js';
 import { DMC } from './dmc.js';
+import { attachZoom } from './zoom.js';
 
 let opts = { shape: 'square', grid: true, grid5: true, num: true, brand: 'none', ...load('pixel.ui.pattern', {}) };
 let cs = 20;
@@ -22,8 +23,9 @@ export function init(c) {
     el.addEventListener('change', () => { opts[key] = el.checked; persist(); draw(); });
   }
   segmented($('#pt-brand'), opts.brand, (v) => { opts.brand = v; persist(); build(); renderLegend(); renderInfo(); status(v === 'dmc' ? '✓ DMC 자수실 중 가장 가까운 색 번호를 찾았어요.' : '✓ 실제 재료 색 맞추기를 껐어요.'); });
-  $('#pt-zin').addEventListener('click', () => { cs = clamp(cs + 4, 8, 48); draw(); });
-  $('#pt-zout').addEventListener('click', () => { cs = clamp(cs - 4, 8, 48); draw(); });
+  attachZoom($('#pt-wrap'), $('#pt-cv'), { get: () => cs, set: (n) => { cs = n; draw(); }, min: 6, max: 64 });
+  $('#pt-zin').addEventListener('click', () => { cs = clamp(cs + 4, 6, 64); draw(); });
+  $('#pt-zout').addEventListener('click', () => { cs = clamp(cs - 4, 6, 64); draw(); });
   $('#pt-png').addEventListener('click', (e) => busy(e.currentTarget, exportPng));
   $('#pt-pdf').addEventListener('click', (e) => busy(e.currentTarget, exportPdf));
   $('#pt-csv').addEventListener('click', exportCsv);

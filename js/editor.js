@@ -3,6 +3,7 @@ import { $, h, clamp, toast, segmented, colorName } from './util.js';
 import { S } from './state.js';
 import { cloneArt, reduceColors, compact } from './engine.js';
 import { ColorPicker } from './colorui.js';
+import { attachZoom } from './zoom.js';
 
 const MAX_UNDO = 30;
 let undo = [], redo = [];
@@ -67,6 +68,7 @@ export function init() {
     selHex = hx; renderPal(); toast(`${colorName(hx)} ${hx}을(를) 칠할 색에 추가했어요.`);
   });
 
+  const zs = attachZoom($('#ed-wrap'), cv, { get: () => cs, set: (n) => { cs = n; render(); }, min: 4, max: 64 });
   let touch = null;
   cv.addEventListener('pointerdown', (e) => {
     const c = cellAt(e); if (!c) return;
@@ -83,7 +85,7 @@ export function init() {
     const c = cellAt(e); if (c) apply(c.x, c.y, false);
   });
   const end = (e) => {
-    if (touch && e.type === 'pointerup' && Math.hypot(e.clientX - touch.x, e.clientY - touch.y) < 10) {
+    if (touch && !zs.multi && e.type === 'pointerup' && Math.hypot(e.clientX - touch.x, e.clientY - touch.y) < 10) {
       if (tool !== 'picker') snapshot();
       apply(touch.c.x, touch.c.y, true);
       if (tool === 'pen' || tool === 'eraser') finishStroke();
@@ -202,7 +204,7 @@ function cellAt(e) {
   return { x, y };
 }
 function zoom(d) {
-  const steps = [4, 6, 8, 10, 12, 16, 20, 24, 32, 40, 48];
+  const steps = [4, 6, 8, 10, 12, 16, 20, 24, 32, 40, 48, 56, 64];
   let i = steps.findIndex((s) => s >= cs); if (i < 0) i = steps.length - 1;
   cs = steps[clamp(i + d, 0, steps.length - 1)];
   render(); info(`칸 크기 ${cs}px`);

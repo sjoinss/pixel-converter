@@ -116,7 +116,7 @@
       </div>
       <div id="pv" class="pv mode-side">
         <figure class="fig fig-orig">
-          <figcaption><strong>원본</strong><span class="help" id="orig-meta"></span></figcaption>
+          <figcaption><strong>원본</strong><span class="cap-tools"><span class="help d-only" id="orig-meta"></span><button type="button" class="btn btn-xs m-only" id="m-cmp2" aria-pressed="true">결과 보기</button></span></figcaption>
           <canvas id="pv-orig-side" role="img" aria-label="원본 이미지 (자른 부분)"></canvas>
         </figure>
         <figure class="fig fig-res">
@@ -245,7 +245,7 @@
               <div class="opts" id="gif-fps" role="group" aria-labelledby="gif-fps-h">
                 <button type="button" class="btn" data-v="10">10fps</button><button type="button" class="btn" data-v="15">15fps</button><button type="button" class="btn" data-v="20">20fps</button>
               </div>
-              <p class="help mt8">높을수록 움직임이 매끄럽지만 파일이 커져요.</p>
+              <p class="help mt8">미리보기와 GIF가 이 속도로 움직여요. 높을수록 매끄럽지만 GIF 파일이 커져요.</p>
             </div>
             <p class="help ink" id="gif-est"></p>
             <p class="help warn" id="gif-warn" hidden>용량이 커요. 저장 크기나 길이를 줄이면 더 가벼워져요.</p>
@@ -255,16 +255,23 @@
       </div>
     </aside>
   </div>
-  <div class="m-bar">
-    <div class="status-line" role="status" aria-live="polite" id="save-status-m"></div>
-    <label class="check fx-incl-wrap"><input type="checkbox" class="fx-incl"> PNG에 이펙트 장면 넣기</label>
-    <div class="m-row">
-      <div class="opts opts-auto fmt-seg" role="group" aria-label="저장 형식">
-        <button type="button" class="btn btn-fmt" data-v="png">PNG</button><button type="button" class="btn btn-fmt" data-v="gif">GIF</button>
+  <div class="m-bar m-fold-bar" id="m-save-bar">
+    <button type="button" class="m-fold" id="m-save-fold" aria-expanded="false" aria-controls="m-save-body">
+      <span class="m-fold-txt">저장 · 다음 단계</span>
+      <span class="m-fold-st" id="save-status-m" role="status" aria-live="polite"></span>
+      <svg class="chev" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <span class="sr-only" id="m-save-fold-lbl">저장 메뉴 펼치기</span>
+    </button>
+    <div class="m-fold-body" id="m-save-body" hidden>
+      <label class="check fx-incl-wrap"><input type="checkbox" class="fx-incl"> PNG에 이펙트 장면 넣기</label>
+      <div class="m-row">
+        <div class="opts opts-auto fmt-seg" role="group" aria-label="저장 형식">
+          <button type="button" class="btn btn-fmt" data-v="png">PNG</button><button type="button" class="btn btn-fmt" data-v="gif">GIF</button>
+        </div>
+        <button type="button" class="btn btn-primary btn-save save-btn-main grow">PNG 저장</button>
       </div>
-      <button type="button" class="btn btn-primary btn-save save-btn-main grow">PNG 저장</button>
+      <button type="button" class="btn btn-block" data-go="3">칸 고치기 →</button>
     </div>
-    <button type="button" class="btn btn-block" data-go="3">칸 고치기 →</button>
   </div>
 </section>
 
@@ -421,7 +428,7 @@
       <div class="board" id="g-wrap">
         <canvas id="g-cv" tabindex="0" aria-label="색칠 판. 방향키로 칸을 옮기고 스페이스나 엔터로 칠해요." aria-describedby="g-msg"></canvas>
       </div>
-      <p class="help">번호가 같은 색을 고른 뒤, 파란 테두리로 밝아진 칸을 눌러 채워요.</p>
+      <p class="help">번호가 같은 색을 고른 뒤, 파란 테두리로 밝아진 칸을 눌러 채워요. 두 손가락으로 벌리거나 Ctrl+휠로 확대·축소해요.</p>
     </div>
     <aside class="aside" aria-label="게임 도구">
       <div class="sec">
@@ -465,6 +472,10 @@
         <button type="button" class="btn grow" data-mode="wand">이어 칠하기</button>
         <button type="button" class="btn" data-act="hint">💡 <span class="m-hint-n"></span></button>
         <button type="button" class="btn" data-act="undo">↶ 취소</button>
+      </div>
+      <div class="m-row">
+        <button type="button" class="btn grow" id="gm-zout">－ 작게</button>
+        <button type="button" class="btn grow" id="gm-zin">＋ 크게</button>
       </div>
     </div>
   </div>

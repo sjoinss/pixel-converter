@@ -20,7 +20,7 @@ export const ICON = {
 export { svg };
 
 /** 포토샵식 색 고르기. onInput(hex). title: 「색상 N 고르기」 같은 제목 */
-export function ColorPicker(onInput) {
+export function ColorPicker(onInput, opt = {}) {
   const id = 'cp' + ++uid;
   let H = 0, S = 0, V = 0;
   const titleTxt = h('span', {}, '색 고르기');
@@ -32,8 +32,10 @@ export function ColorPicker(onInput) {
   const hue = h('input', { type: 'range', min: '0', max: '359', step: '1', class: 'hue', id: id + 'h' });
   const hex = h('input', { type: 'text', class: 'cp-hex', id: id + 'x', maxlength: '7', spellcheck: 'false', autocomplete: 'off', 'aria-describedby': id + 'e' });
   const hexMsg = h('p', { class: 'cp-err', id: id + 'e' }, '#과 6자리로 적어요. 예: #2F45C5');
-  const root = h('div', { class: 'cp-block' },
-    h('div', { class: 'cp-title' }, titleTxt, chip),
+  const closeBtn = opt.onClose ? h('button', { type: 'button', class: 'btn btn-xs', 'aria-label': '색 고르기 닫기' }, '닫기') : null;
+  if (closeBtn) closeBtn.addEventListener('click', () => opt.onClose());
+  const root = h('div', { class: 'cp-block', id: id + 'box' },
+    h('div', { class: 'cp-title' }, h('span', { class: 'cp-title-l' }, chip, titleTxt), closeBtn),
     sv,
     h('div', { class: 'lbl-row' }, h('label', { for: id + 'h', class: 'small-lbl', style: { margin: '0' } }, '색조'), hueOut),
     hue,
@@ -86,7 +88,7 @@ export function ColorPicker(onInput) {
   };
   hex.addEventListener('change', commitHex);
   hex.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); commitHex(); } });
-  return { el: root, set, get: cur, setTitle: (t) => { titleTxt.textContent = t; } };
+  return { el: root, id: id + 'box', set, get: cur, setTitle: (t) => { titleTxt.textContent = t; }, focus: () => sv.focus() };
 }
 
 /** localStorage에 두는 팔레트 모음 */
@@ -127,7 +129,26 @@ export function ColorListEditor(opts) {
   let autoSort = opts.autoSort ? load(opts.autoSort, true) : false;
   const tid = 'cl' + ++uid;
 
-  const picker = ColorPicker((hx) => { colors[sel] = hx; renderSwatches(); emit(); });
+  let open = false;
+  const picker = ColorPicker((hx) => { colors[sel] = hx; renderSwatches(); emit(); }, { onClose: () => closePicker(true) });
+  picker.el.hidden = true;
+  const openPicker = (i) => {
+    sel = i; open = true; picker.el.hidden = false;
+    picker.set(colors[i]); renderSwatches();
+    picker.el.scrollIntoView({ block: 'nearest' });
+  };
+  function closePicker(refocus) {
+    if (!open) return;
+    open = false; picker.el.hidden = true; renderSwatches();
+    if (refocus) swatches.children[sel]?.focus();
+  }
+  // 빈 곳을 누르면 접힌다
+  document.addEventListener('pointerdown', (e) => {
+    if (!open) return;
+    if (picker.el.contains(e.target) || swatches.contains(e.target) || plus.contains(e.target) || minus.contains(e.target)) return;
+    closePicker(false);
+  }, true);
+  document.addEventListener('keydown', (e) => { if (open && e.key === 'Escape' && (picker.el.contains(document.activeElement) || swatches.contains(document.activeElement))) closePicker(true); });
   const saveBtn = h('button', { type: 'button', class: 'btn save-ico', 'aria-label': opts.saveLabel || '지금 색을 팔레트 모음에 저장' },
     svg(ICON.save, false), h('span', { class: 'm-lbl', 'aria-hidden': 'true' }, '저장'));
   const minus = h('button', { type: 'button', class: 'btn icon-btn', 'aria-label': `${word} 하나 줄이기` }, '−');
@@ -173,8 +194,9 @@ export function ColorListEditor(opts) {
   function renderSwatches() {
     swatches.textContent = '';
     colors.forEach((c, i) => {
-      const b = h('button', { type: 'button', class: 'sw', 'aria-pressed': String(i === sel), 'aria-label': `${word} ${i + 1} ${c} 편집`, style: { '--c': c } });
-      b.addEventListener('click', () => { sel = i; picker.set(colors[i]); picker.setTitle(`${word} ${i + 1} 고르기`); renderSwatches(); });
+      const isOpen = open && i === sel;
+      const b = h('button', { type: 'button', class: 'sw', 'aria-expanded': String(isOpen), 'aria-controls': picker.id, 'aria-label': `${word} ${i + 1} ${c} 바꾸기`, style: { '--c': c } });
+      b.addEventListener('click', () => { if (isOpen) closePicker(true); else openPicker(i); });
       swatches.append(b);
     });
     minus.disabled = colors.length <= opts.min;
@@ -182,7 +204,7 @@ export function ColorListEditor(opts) {
     count.textContent = `${colors.length}개`;
     bar.style.background = strip(colors);
     picker.setTitle(`${word} ${sel + 1} 고르기`);
-    countHelp.textContent = opts.countHelp ? opts.countHelp(colors.length) : `${opts.min}~${opts.max}개까지 고를 수 있어요.`;
+    countHelp.textContent = (opts.countHelp ? opts.countHelp(colors.length) : `${opts.min}~${opts.max}개까지 고를 수 있어요.`) + ' 바꿀 색을 누르면 색 고르기가 열려요.';
   }
 
   function renderList() {
@@ -240,13 +262,16 @@ export function ColorListEditor(opts) {
   resetBtn.addEventListener('click', () => { st.reset(); managing = false; renaming = -1; renderList(); say('✓ 처음 추천 목록으로 되돌렸어요.'); });
   plus.addEventListener('click', () => {
     if (colors.length >= opts.max) return;
-    colors.splice(sel + 1, 0, colors[sel] || '#FFFFFF'); sel++;
-    picker.set(colors[sel]); renderSwatches(); emit();
+    const at = open ? sel + 1 : colors.length;
+    colors.splice(at, 0, colors[at - 1] || '#FFFFFF');
+    emit(); openPicker(at);
   });
   minus.addEventListener('click', () => {
     if (colors.length <= opts.min) return;
-    colors.splice(sel, 1); sel = Math.min(sel, colors.length - 1);
-    picker.set(colors[sel]); renderSwatches(); emit();
+    colors.splice(open ? sel : colors.length - 1, 1);
+    sel = Math.min(sel, colors.length - 1);
+    if (open) picker.set(colors[sel]);
+    renderSwatches(); emit();
   });
 
   picker.set(colors[0] || '#000000');

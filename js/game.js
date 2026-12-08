@@ -4,6 +4,7 @@ import { S } from './state.js';
 import { compact, sortByLuma } from './engine.js';
 import { drawCell as drawTexCell, effectiveTexture, MIN_TEXTURE_CELL, TEXTURES } from './texture.js';
 import { GifWriter, PaletteMapper } from './gif.js';
+import { attachZoom } from './zoom.js';
 
 const MAX_UNDO = 30;
 let ctx0;
@@ -57,6 +58,9 @@ export function init(c) {
   segmented($('#dn-len'), load('pixel.ui.tlLen', 5), (v) => save('pixel.ui.tlLen', +v));
   segmented($('#dn-size'), load('pixel.ui.tlSize', 2), (v) => { save('pixel.ui.tlSize', +v); sizeInfo(); });
 
+  // 두 손가락으로 확대·축소, 한 손가락으로 끌어 이동, Ctrl+휠
+  const zs = attachZoom($('#g-wrap'), cv, { get: () => gcs, set: (n) => { gcs = n; draw(); texNote(); }, min: 6, max: 64 });
+  for (const [sel, d] of [['#gm-zout', -1], ['#gm-zin', 1]]) $(sel).addEventListener('click', () => zoom(d));
   // 입력: 마우스·펜은 끌어 칠하기, 터치는 탭(끌면 화면 이동)
   let drag = null;
   cv.addEventListener('pointerdown', (e) => {
@@ -75,7 +79,7 @@ export function init(c) {
   cv.addEventListener('pointerup', (e) => {
     if (!drag) return;
     if (drag.touch) {
-      if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 10) { const a = []; tapCell(drag.c.x, drag.c.y, a, true); commit(a); }
+      if (!zs.multi && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 10) { const a = []; tapCell(drag.c.x, drag.c.y, a, true); commit(a); }
     } else commit(drag.action);
     drag = null;
   });
@@ -185,7 +189,7 @@ function fitZoom() {
   gcs = clamp(Math.floor(fitK), 8, 40);
 }
 function zoom(d) {
-  const steps = [6, 8, 10, 13, 16, 20, 24, 28, 32, 40, 48];
+  const steps = [6, 8, 10, 13, 16, 20, 24, 28, 32, 40, 48, 56, 64];
   let i = steps.findIndex((s) => s >= gcs); if (i < 0) i = steps.length - 1;
   gcs = steps[clamp(i + d, 0, steps.length - 1)];
   draw(); texNote(); msg(`칸 크기 ${gcs}px`);
