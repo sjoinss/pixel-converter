@@ -1,0 +1,427 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>픽셀 변환기 — 사진을 픽셀아트·도안·색칠 게임으로</title>
+<meta name="description" content="사진이나 그림을 픽셀아트로 바꾸고, 움직이는 이펙트, 비즈·십자수 도안, 칸 채우기 게임까지. 이미지는 브라우저 안에서만 처리돼요.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 4' shape-rendering='crispEdges'%3E%3Crect width='2' height='2' fill='%232F45C5'/%3E%3Crect x='2' width='2' height='2' fill='%23E5533D'/%3E%3Crect y='2' width='2' height='2' fill='%231F6B3A'/%3E%3Crect x='2' y='2' width='2' height='2' fill='%231D2433'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<a class="skip" href="#main">본문으로 건너뛰기</a>
+<header class="top">
+  <div class="brand"><span class="logo" aria-hidden="true"></span><span>픽셀 변환기</span></div>
+  <nav class="steps" aria-label="진행 단계">
+    <ol>
+      <li><button type="button" data-step="1"><span class="n">1</span><span class="t">올리기·자르기</span></button></li>
+      <li><button type="button" data-step="2"><span class="n">2</span><span class="t">변환</span></button></li>
+      <li><button type="button" data-step="3"><span class="n">3</span><span class="t">칸 고치기</span></button></li>
+      <li><button type="button" data-step="4"><span class="n">4</span><span class="t">도안</span></button></li>
+      <li><button type="button" data-step="5"><span class="n">5</span><span class="t">게임</span></button></li>
+    </ol>
+  </nav>
+</header>
+
+<main id="main" tabindex="-1">
+
+<!-- ① 올리기·자르기 -->
+<section id="s1" class="screen" aria-labelledby="s1-h" hidden>
+  <h1 id="s1-h" class="sr-only">1단계 올리기·자르기</h1>
+  <!-- 빈 상태 -->
+  <div id="s1-empty" class="state-card">
+    <div id="drop" class="drop" tabindex="0" role="button" aria-describedby="drop-help">
+      <div class="drop-art" aria-hidden="true"></div>
+      <h2>사진이나 그림 한 장을 올려 주세요</h2>
+      <p id="drop-help">여기에 끌어다 놓거나 눌러서 고르세요 · PNG, JPG, WEBP</p>
+      <span class="btn btn-primary btn-lg" aria-hidden="true">파일 고르기</span>
+    </div>
+    <input id="file" type="file" accept="image/png,image/jpeg,image/webp" class="sr-only" tabindex="-1" aria-label="이미지 파일 고르기">
+    <p class="privacy">🔒 사진은 이 브라우저 안에서만 처리돼요. 서버로 올라가지 않아요.</p>
+    <button type="button" id="sample-btn" class="btn btn-ghost">샘플 그림으로 해 보기</button>
+  </div>
+  <!-- 불러오는 중 -->
+  <div id="s1-loading" class="state-card" hidden>
+    <div class="spinner" aria-hidden="true"></div>
+    <p role="status" aria-live="polite" id="loading-msg">사진을 읽는 중이에요…</p>
+  </div>
+  <!-- 오류 -->
+  <div id="s1-error" class="state-card" hidden>
+    <div class="err-box" role="alert">
+      <p class="err-title">✕ 사진을 열지 못했어요</p>
+      <p id="err-msg"></p>
+    </div>
+    <button type="button" id="retry-btn" class="btn btn-primary btn-lg">다른 파일로 다시 시도</button>
+  </div>
+  <!-- 자르기 -->
+  <div id="s1-crop" class="layout" hidden>
+    <div class="stage">
+      <div class="stage-head">
+        <h2>자를 부분 정하기</h2>
+        <p class="help">사각형을 끌어서(또는 눌러서 방향키로) 옮겨요.</p>
+      </div>
+      <div class="crop-wrap">
+        <canvas id="crop-cv" tabindex="0" aria-label="자르기 영역. 방향키로 옮기고, + 와 - 키로 크기를 바꿔요." aria-describedby="crop-info"></canvas>
+      </div>
+      <p id="crop-info" class="muted"></p>
+    </div>
+    <aside class="panel" aria-label="자르기 설정">
+      <div class="field">
+        <h3 id="ratio-h">비율</h3>
+        <div class="seg" id="ratio-seg" role="group" aria-labelledby="ratio-h">
+          <button type="button" data-v="4:3">4:3</button><button type="button" data-v="1:1">1:1</button><button type="button" data-v="3:4">3:4</button><button type="button" data-v="16:9">16:9</button>
+        </div>
+      </div>
+      <div class="field">
+        <button type="button" id="rotate-btn" class="btn">⟳ 90° 돌리기</button>
+      </div>
+      <div class="field">
+        <label for="zoom" class="lbl">자를 크기 <output id="zoom-out" for="zoom"></output></label>
+        <input id="zoom" type="range" min="20" max="100" step="1">
+      </div>
+      <div class="field" id="cols-field-1"></div>
+      <div class="field">
+        <button type="button" id="change-file" class="btn btn-ghost">다른 사진 올리기</button>
+      </div>
+      <p class="privacy">🔒 사진은 이 브라우저 안에서만 처리돼요.</p>
+    </aside>
+  </div>
+  <div class="actions" id="s1-actions" hidden>
+    <span></span>
+    <button type="button" class="btn btn-primary btn-lg" data-go="2">변환하기 →</button>
+  </div>
+</section>
+
+<!-- ② 변환 -->
+<section id="s2" class="screen" aria-labelledby="s2-h" hidden>
+  <h1 id="s2-h" class="sr-only">2단계 변환</h1>
+  <div class="layout">
+    <div class="stage sticky-stage">
+      <div class="stage-head">
+        <div class="seg seg-sm" id="cmp-seg" role="group" aria-label="비교 보기">
+          <button type="button" data-v="result">결과만</button><button type="button" data-v="side">나란히</button><button type="button" data-v="slider">슬라이더</button>
+        </div>
+        <p id="pv-info" class="muted" aria-live="polite"></p>
+      </div>
+      <div id="pv" class="pv mode-result">
+        <figure class="pv-box pv-orig-box"><canvas id="pv-orig-side" aria-label="원본"></canvas><figcaption>원본</figcaption></figure>
+        <figure class="pv-box pv-res-box">
+          <div class="pv-frame" id="pv-frame">
+            <canvas id="pv-res" role="img" aria-label="변환 결과"></canvas>
+            <canvas id="pv-orig-over" aria-hidden="true"></canvas>
+            <canvas id="pv-fx" aria-hidden="true"></canvas>
+            <div class="cmp-line" aria-hidden="true"><span class="cmp-knob"></span></div>
+            <input type="range" id="cmp-range" min="0" max="100" value="50" aria-label="비교 경계 (왼쪽 원본, 오른쪽 결과)">
+          </div>
+          <figcaption id="res-cap">결과</figcaption>
+        </figure>
+      </div>
+      <p id="fx-note" class="help" hidden></p>
+    </div>
+    <aside class="panel" aria-label="변환 설정">
+      <div role="tablist" class="tabs" id="s2-tabs" aria-label="설정 종류">
+        <button role="tab" id="t-conv" aria-controls="p-conv" data-v="conv">변환</button>
+        <button role="tab" id="t-fx" aria-controls="p-fx" data-v="fx">이펙트</button>
+        <button role="tab" id="t-save" aria-controls="p-save" data-v="save">저장</button>
+      </div>
+      <div role="tabpanel" id="p-conv" aria-labelledby="t-conv" tabindex="0">
+        <div class="field" id="cols-field-2"></div>
+        <div class="field">
+          <h3 id="mode-h">방식</h3>
+          <div class="seg" id="mode-seg" role="group" aria-labelledby="mode-h">
+            <button type="button" data-v="gray">흑백 · 그라데이션</button><button type="button" data-v="color">컬러</button>
+          </div>
+        </div>
+        <div class="field" id="grad-wrap"></div>
+        <div class="field" id="ncol-wrap">
+          <label for="ncol" class="lbl">색 수 <output id="ncol-out" for="ncol"></output></label>
+          <input id="ncol" type="range" min="2" max="32" step="1">
+          <p class="help">색을 줄일수록 도안·게임이 쉬워져요.</p>
+        </div>
+        <div class="field">
+          <label for="bright" class="lbl">밝기 <output id="bright-out" for="bright"></output></label>
+          <input id="bright" type="range" min="-100" max="100" step="1">
+        </div>
+        <div class="field">
+          <label for="contrast" class="lbl">대비 <output id="contrast-out" for="contrast"></output></label>
+          <input id="contrast" type="range" min="-100" max="100" step="1">
+        </div>
+        <div class="field">
+          <h3 id="dither-h">디더링(점으로 섞기)</h3>
+          <div class="seg seg-wrap" id="dither-seg" role="group" aria-labelledby="dither-h">
+            <button type="button" data-v="none">없음</button><button type="button" data-v="bayer2">격자 2×2</button><button type="button" data-v="bayer4">격자 4×4</button><button type="button" data-v="bayer8">격자 8×8</button>
+          </div>
+        </div>
+        <button type="button" id="conv-reset" class="btn btn-ghost">변환 설정 처음으로</button>
+      </div>
+      <div role="tabpanel" id="p-fx" aria-labelledby="t-fx" tabindex="0" hidden>
+        <p class="help">결과 그림 위에 움직이는 픽셀을 올려요. 도안·게임에는 들어가지 않아요.</p>
+        <p id="fx-on-list" class="fx-on" aria-live="polite"></p>
+        <div role="tablist" class="tabs tabs-scroll" id="fx-tabs" aria-label="이펙트 종류"></div>
+        <div id="fx-panels"></div>
+      </div>
+      <div role="tabpanel" id="p-save" aria-labelledby="t-save" tabindex="0" hidden>
+        <div class="field">
+          <h3 id="png-h">PNG로 저장</h3>
+          <div class="seg" id="png-scale" role="group" aria-labelledby="png-h">
+            <button type="button" data-v="1">×1</button><button type="button" data-v="4">×4</button><button type="button" data-v="8">×8</button><button type="button" data-v="16">×16</button>
+          </div>
+          <p class="help" id="png-size"></p>
+          <button type="button" class="btn btn-primary" id="save-png">결과 PNG 저장</button>
+        </div>
+        <div class="field" id="fx-save">
+          <h3>이펙트와 함께 저장</h3>
+          <p class="help" id="fx-save-why"></p>
+          <div id="fx-save-body">
+            <button type="button" class="btn" id="save-fx-png">지금 장면 PNG</button>
+            <h4 id="gif-len-h">GIF 길이</h4>
+            <div class="seg" id="gif-len" role="group" aria-labelledby="gif-len-h">
+              <button type="button" data-v="2">2초</button><button type="button" data-v="3">3초</button><button type="button" data-v="5">5초</button>
+            </div>
+            <h4 id="gif-size-h">GIF 크기(가로)</h4>
+            <div class="seg" id="gif-size" role="group" aria-labelledby="gif-size-h">
+              <button type="button" data-v="256">작게</button><button type="button" data-v="512">보통</button><button type="button" data-v="800">크게</button>
+            </div>
+            <p class="help" id="gif-size-info"></p>
+            <button type="button" class="btn btn-primary" id="save-fx-gif">움직이는 GIF 저장</button>
+            <progress id="gif-prog" max="1" value="0" hidden aria-label="GIF 만드는 중"></progress>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </div>
+  <div class="actions">
+    <button type="button" class="btn" data-go="1">← 올리기·자르기</button>
+    <button type="button" class="btn btn-primary btn-lg" data-go="3">칸 고치기 →</button>
+  </div>
+</section>
+
+<!-- ③ 칸 고치기 -->
+<section id="s3" class="screen" aria-labelledby="s3-h" hidden>
+  <h1 id="s3-h" class="sr-only">3단계 칸 고치기</h1>
+  <div class="layout">
+    <div class="stage">
+      <div class="toolbar" role="toolbar" aria-label="칸 고치기 도구">
+        <div class="seg" id="tool-seg" role="group" aria-label="도구">
+          <button type="button" data-v="pen" aria-label="펜">✎<span class="tl">펜</span></button>
+          <button type="button" data-v="eraser" aria-label="지우개 (원래 색으로)">⌫<span class="tl">지우개</span></button>
+          <button type="button" data-v="picker" aria-label="스포이드">◉<span class="tl">스포이드</span></button>
+          <button type="button" data-v="fill" aria-label="채우기">▨<span class="tl">채우기</span></button>
+        </div>
+        <div class="tb-group">
+          <button type="button" class="btn btn-sm" id="ed-undo">↶ 되돌리기</button>
+          <button type="button" class="btn btn-sm" id="ed-redo">↷ 다시하기</button>
+        </div>
+        <div class="tb-group">
+          <button type="button" class="btn btn-sm" id="ed-zout" aria-label="축소">－</button>
+          <button type="button" class="btn btn-sm" id="ed-zin" aria-label="확대">＋</button>
+        </div>
+      </div>
+      <div class="board-wrap" id="ed-wrap">
+        <canvas id="ed-cv" tabindex="0" aria-label="칸 그림. 방향키로 칸을 옮기고 스페이스나 엔터로 고쳐요." aria-describedby="ed-info"></canvas>
+      </div>
+      <p id="ed-info" class="muted" aria-live="polite"></p>
+    </div>
+    <aside class="panel" aria-label="칸 고치기 설정">
+      <div class="field">
+        <h3>칠할 색</h3>
+        <div class="swatches" id="ed-pal" role="group" aria-label="칠할 색"></div>
+        <details class="more">
+          <summary>색 직접 추가하기</summary>
+          <div id="ed-picker"></div>
+          <button type="button" class="btn btn-sm" id="ed-addcol">이 색을 목록에 추가</button>
+        </details>
+      </div>
+      <div class="field">
+        <h3>색 수 줄이기</h3>
+        <p class="help">가장 비슷한 색끼리 합쳐서 도안·게임을 쉽게 만들어요.</p>
+        <div class="row-wrap">
+          <label for="ed-target" class="lbl-inline">남길 색 수</label>
+          <input type="number" id="ed-target" min="1" max="64" class="num">
+          <button type="button" class="btn btn-sm" id="ed-reduce">합치기</button>
+        </div>
+      </div>
+      <div class="field">
+        <p id="ed-count" class="muted"></p>
+        <button type="button" class="btn btn-ghost" id="ed-reset">처음 상태로</button>
+      </div>
+    </aside>
+  </div>
+  <div class="actions">
+    <button type="button" class="btn" data-go="2">← 변환</button>
+    <button type="button" class="btn btn-primary btn-lg" data-go="4">도안 보기 →</button>
+  </div>
+</section>
+
+<!-- ④ 도안 -->
+<section id="s4" class="screen" aria-labelledby="s4-h" hidden>
+  <h1 id="s4-h" class="sr-only">4단계 도안</h1>
+  <div class="layout">
+    <div class="stage">
+      <div class="toolbar">
+        <div class="seg" id="pt-shape" role="group" aria-label="도안 모양">
+          <button type="button" data-v="square">네모</button><button type="button" data-v="bead">비즈</button><button type="button" data-v="cross">십자수</button>
+        </div>
+        <div class="tb-group">
+          <button type="button" class="btn btn-sm" id="pt-zout" aria-label="축소">－</button>
+          <button type="button" class="btn btn-sm" id="pt-zin" aria-label="확대">＋</button>
+        </div>
+      </div>
+      <div class="board-wrap" id="pt-wrap">
+        <canvas id="pt-cv" role="img" aria-label="번호 도안"></canvas>
+      </div>
+      <p id="pt-info" class="help"></p>
+    </div>
+    <aside class="panel" aria-label="도안 설정">
+      <div class="field">
+        <h3>보기</h3>
+        <div class="checks">
+          <label><input type="checkbox" id="pt-grid" checked> 격자 선</label>
+          <label><input type="checkbox" id="pt-grid5" checked> 5칸마다 굵은 선</label>
+          <label><input type="checkbox" id="pt-num" checked> 번호 표시</label>
+        </div>
+      </div>
+      <div class="field">
+        <label for="pt-brand" class="lbl">실제 제품 색 맞추기</label>
+        <select id="pt-brand">
+          <option value="none">없음</option>
+          <option value="dmc">DMC 자수실 (근사)</option>
+        </select>
+        <p class="help" id="pt-brand-help">제품을 고르면 가장 가까운 제품 색 번호를 알려 줘요. 화면 색과 실제 색은 조금 다를 수 있어요.</p>
+      </div>
+      <div class="field">
+        <h3>색 목록</h3>
+        <div class="legend-wrap"><table class="legend" id="pt-legend"></table></div>
+      </div>
+      <div class="field">
+        <h3>내보내기</h3>
+        <div class="row-wrap">
+          <button type="button" class="btn" id="pt-png">PNG</button>
+          <button type="button" class="btn" id="pt-pdf">PDF (인쇄용)</button>
+          <button type="button" class="btn" id="pt-csv">CSV (색별 개수)</button>
+        </div>
+      </div>
+    </aside>
+  </div>
+  <div class="actions">
+    <button type="button" class="btn" data-go="3">← 칸 고치기</button>
+    <button type="button" class="btn btn-primary btn-lg" data-go="5">게임 하기 →</button>
+  </div>
+</section>
+
+<!-- ⑤ 게임 -->
+<section id="s5" class="screen" aria-labelledby="s5-h" hidden>
+  <h1 id="s5-h" class="sr-only">5단계 게임</h1>
+  <!-- 준비 -->
+  <div id="g-level" class="layout">
+    <div class="stage">
+      <div class="stage-head"><h2>게임 준비</h2></div>
+      <div class="level-preview"><canvas id="lv-cv" role="img" aria-label="채울 그림 미리보기"></canvas></div>
+    </div>
+    <aside class="panel" aria-label="게임 설정">
+      <dl class="facts" id="lv-facts"></dl>
+      <p class="help">변환한 그림을 그대로 채워요. 칸 수·색 수를 바꾸려면 변환 화면으로 돌아가세요.</p>
+      <button type="button" class="btn" data-go="2">← 변환 화면에서 칸 수·색 수 바꾸기</button>
+      <div class="field">
+        <h3 id="lv-hint-h">힌트 개수</h3>
+        <div class="seg" id="lv-hints" role="group" aria-labelledby="lv-hint-h">
+          <button type="button" data-v="0">없음</button><button type="button" data-v="3">3번</button><button type="button" data-v="5">5번</button><button type="button" data-v="10">10번</button>
+        </div>
+      </div>
+      <div class="field checks">
+        <label><input type="checkbox" id="lv-num" checked> 칸에 번호 표시</label>
+      </div>
+      <p id="lv-resume" class="help"></p>
+      <button type="button" class="btn btn-primary btn-lg" id="lv-start">게임 시작</button>
+    </aside>
+  </div>
+  <!-- 게임 -->
+  <div id="g-play" class="layout" hidden>
+    <div class="stage">
+      <div class="toolbar game-bar">
+        <p class="g-stat"><span id="g-pct">0%</span> · <span id="g-time">0:00</span></p>
+        <div class="tb-group">
+          <button type="button" class="btn btn-sm" id="g-zout" aria-label="축소">－</button>
+          <button type="button" class="btn btn-sm" id="g-zin" aria-label="확대">＋</button>
+          <button type="button" class="btn btn-sm" id="g-ghost" aria-pressed="false">완성 모습 흐리게</button>
+        </div>
+      </div>
+      <div class="progress-bar" aria-hidden="true"><span id="g-bar"></span></div>
+      <div class="board-wrap" id="g-wrap">
+        <canvas id="g-cv" tabindex="0" aria-label="색칠 판. 방향키로 칸을 옮기고 스페이스나 엔터로 칠해요." aria-describedby="g-msg"></canvas>
+      </div>
+      <p id="g-msg" class="g-msg" role="status" aria-live="polite"></p>
+    </div>
+    <aside class="panel" aria-label="색과 도구">
+      <div class="field">
+        <h3>색 번호</h3>
+        <div class="g-pal" id="g-pal" role="group" aria-label="칠할 색 번호"></div>
+      </div>
+      <div class="field">
+        <h3 id="g-mode-h">칠하기 방법</h3>
+        <div class="seg" id="g-mode" role="group" aria-labelledby="g-mode-h">
+          <button type="button" data-v="tap">한 칸씩</button><button type="button" data-v="wand">이어 칠하기 <span id="g-wand-n"></span></button>
+        </div>
+      </div>
+      <div class="row-wrap">
+        <button type="button" class="btn" id="g-hint">힌트 <span id="g-hint-n"></span></button>
+        <button type="button" class="btn" id="g-undo">↶ 되돌리기</button>
+      </div>
+      <div class="field">
+        <h3 id="g-tex-h">채운 칸 질감</h3>
+        <div class="seg" id="g-tex" role="group" aria-labelledby="g-tex-h">
+          <button type="button" data-v="basic">기본</button><button type="button" data-v="gem">보석</button><button type="button" data-v="thread">실</button>
+        </div>
+        <p class="help" id="g-tex-note"></p>
+      </div>
+      <button type="button" class="btn btn-ghost" id="g-back">← 게임 준비로</button>
+    </aside>
+  </div>
+  <!-- 완성 -->
+  <div id="g-done" class="layout" hidden>
+    <div class="stage">
+      <div class="stage-head"><h2 id="done-h" tabindex="-1">완성했어요! 🎉</h2></div>
+      <div class="level-preview"><canvas id="dn-cv" role="img" aria-label="완성 그림"></canvas></div>
+    </div>
+    <aside class="panel" aria-label="완성 기록과 저장">
+      <dl class="facts" id="dn-facts"></dl>
+      <div class="field">
+        <h3 id="dn-tex-h">채운 칸 질감</h3>
+        <div class="seg" id="dn-tex" role="group" aria-labelledby="dn-tex-h">
+          <button type="button" data-v="basic">기본</button><button type="button" data-v="gem">보석</button><button type="button" data-v="thread">실</button>
+        </div>
+      </div>
+      <div class="field">
+        <h3>칠하는 과정 타임랩스 GIF</h3>
+        <p class="help">칠한 순서대로 칸이 채워지는 과정만 담아요. 변환 화면의 움직이는 이펙트는 들어가지 않아요.</p>
+        <h4 id="dn-len-h">길이</h4>
+        <div class="seg" id="dn-len" role="group" aria-labelledby="dn-len-h">
+          <button type="button" data-v="3">3초</button><button type="button" data-v="5">5초</button><button type="button" data-v="10">10초</button>
+        </div>
+        <h4 id="dn-size-h">그림 크기</h4>
+        <div class="seg" id="dn-size" role="group" aria-labelledby="dn-size-h">
+          <button type="button" data-v="1">×1</button><button type="button" data-v="2">×2</button><button type="button" data-v="4">×4</button>
+        </div>
+        <p class="help" id="dn-size-info"></p>
+        <div class="checks"><label><input type="checkbox" id="dn-hold" checked> 마지막 장면 1초 멈추기</label></div>
+        <div class="row-wrap">
+          <button type="button" class="btn btn-primary" id="dn-gif">GIF 저장</button>
+          <button type="button" class="btn" id="dn-png">완성 그림 PNG</button>
+        </div>
+        <progress id="dn-prog" max="1" value="0" hidden aria-label="GIF 만드는 중"></progress>
+        <p id="dn-status" class="status-ok" role="status" aria-live="polite"></p>
+      </div>
+      <div class="row-wrap">
+        <button type="button" class="btn" id="dn-again">처음부터 다시</button>
+        <button type="button" class="btn" id="dn-level">다른 난이도</button>
+      </div>
+    </aside>
+  </div>
+</section>
+</main>
+
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<footer class="foot"><p>🔒 모든 처리는 이 브라우저 안에서만 이뤄져요. 사진은 어디에도 올라가지 않아요.</p></footer>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
