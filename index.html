@@ -50,6 +50,10 @@
         <div class="row-center">
           <p class="help">🔒 사진은 이 기기 안에서만 처리돼요. 서버로 올라가지 않아요.</p>
           <button type="button" id="sample-btn" class="btn">샘플 그림으로 해 보기</button>
+          <div class="saved-box" id="s1-saved" hidden>
+            <p class="help ink" id="s1-saved-info"></p>
+            <button type="button" class="btn btn-primary" id="s1-load">저장한 게임 이어서 하기</button>
+          </div>
         </div>
       </div>
       <div id="s1-loading" role="status" hidden>
@@ -114,9 +118,14 @@
           <button type="button" class="btn" data-v="side">나란히</button><button type="button" class="btn" data-v="slider">슬라이더</button>
         </div>
       </div>
+      <div class="m-only m-view-row">
+        <div class="opts" id="m-view-seg" role="group" aria-label="보기 방식">
+          <button type="button" class="btn btn-xs" data-v="result">결과</button><button type="button" class="btn btn-xs" data-v="orig">원본</button><button type="button" class="btn btn-xs" data-v="slider">비교 슬라이더</button>
+        </div>
+      </div>
       <div id="pv" class="pv mode-side">
         <figure class="fig fig-orig">
-          <figcaption><strong>원본</strong><span class="cap-tools"><span class="help d-only" id="orig-meta"></span><button type="button" class="btn btn-xs m-only" id="m-cmp2" aria-pressed="true">결과 보기</button></span></figcaption>
+          <figcaption><strong>원본</strong><span class="cap-tools"><span class="help d-only" id="orig-meta"></span></span></figcaption>
           <canvas id="pv-orig-side" role="img" aria-label="원본 이미지 (자른 부분)"></canvas>
         </figure>
         <figure class="fig fig-res">
@@ -124,7 +133,6 @@
             <strong id="res-title">픽셀 결과</strong>
             <span class="cap-tools">
               <span class="d-only help" id="pv-info"></span>
-              <button type="button" class="btn btn-xs m-only" id="m-cmp" aria-pressed="false">원본 보기</button>
               <button type="button" class="btn btn-xs" id="fx-pause" aria-pressed="false" hidden>일시정지</button>
             </span>
           </figcaption>
@@ -413,6 +421,10 @@
         <div class="sec-title">선택 요약</div>
         <p class="help ink" id="lv-summary"></p>
         <p class="help" id="lv-resume"></p>
+        <div class="saved-box" id="lv-saved" hidden>
+          <p class="help ink" id="lv-saved-info"></p>
+          <div class="opts"><button type="button" class="btn" id="lv-load">저장한 게임 불러오기</button><button type="button" class="btn btn-danger" id="lv-del">지우기</button></div>
+        </div>
         <button type="button" class="btn btn-primary btn-block" id="lv-start">시작하기 →</button>
       </div>
     </aside>
@@ -463,10 +475,22 @@
         <p class="help g-msg" id="g-msg" role="status" aria-live="polite">같은 번호 칸이 밝게 보여요. 번호를 바꾸면 밝은 칸도 바뀌어요.</p>
         <button type="button" class="btn" id="g-back">← 게임 준비로</button>
       </div>
+      <div class="sec">
+        <div class="sec-title">중간 저장</div>
+        <div class="opts">
+          <button type="button" class="btn" id="g-save">💾 중간 저장</button>
+          <button type="button" class="btn" id="g-load">불러오기</button>
+        </div>
+        <p class="help" id="g-save-info"></p>
+      </div>
     </aside>
-    <div class="m-bar">
+    <div class="m-bar m-game-bar">
       <div class="status-line" id="g-msg-m" aria-hidden="true"></div>
-      <div class="m-row m-scroll" id="m-g-pal" role="group" aria-label="색 번호"></div>
+      <div class="m-row">
+        <div class="m-row m-scroll grow" id="m-g-pal" role="group" aria-label="색 번호"></div>
+        <button type="button" class="btn m-chev" id="m-game-fold" aria-expanded="false" aria-controls="m-game-more" aria-label="도구 메뉴 펼치기"><svg class="chev" width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 15l6-6 6 6" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+      </div>
+      <div id="m-game-more" class="m-fold-body" hidden>
       <div class="m-row">
         <button type="button" class="btn grow" data-mode="tap">한 칸씩</button>
         <button type="button" class="btn grow" data-mode="wand">이어 칠하기</button>
@@ -476,6 +500,11 @@
       <div class="m-row">
         <button type="button" class="btn grow" id="gm-zout">－ 작게</button>
         <button type="button" class="btn grow" id="gm-zin">＋ 크게</button>
+      </div>
+      <div class="m-row">
+        <button type="button" class="btn grow" data-act="save">💾 중간 저장</button>
+        <button type="button" class="btn grow" data-act="load">불러오기</button>
+      </div>
       </div>
     </div>
   </div>

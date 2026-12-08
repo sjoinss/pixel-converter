@@ -27,6 +27,7 @@ const stepBtns = $$('.steps button');
 function canGo(n) {
   if (n === 1) return true;
   if (n === 2) return !!S.src;
+  if (n === 5 && Game.hasGame()) return true;
   return !!S.result;
 }
 function refreshNav() {
@@ -298,18 +299,19 @@ function renderPreview() {
 let cmpMode = load('pixel.ui.compare', 'side');
 if (!['side', 'slider'].includes(cmpMode)) cmpMode = 'side';
 let showOrigM = false;
-segmented($('#cmp-seg'), cmpMode, (v) => { cmpMode = v; save('pixel.ui.compare', v); applyCmp(); });
+const setCmpD = segmented($('#cmp-seg'), cmpMode, (v) => { cmpMode = v; showOrigM = false; save('pixel.ui.compare', v); applyCmp(); });
+// 모바일: 결과 / 원본 / 비교 슬라이더 (가운데 손잡이를 끌어 비교)
+const setCmpM = segmented($('#m-view-seg'), 'result', (v) => {
+  if (v === 'slider') { cmpMode = 'slider'; showOrigM = false; }
+  else { cmpMode = 'side'; showOrigM = v === 'orig'; }
+  save('pixel.ui.compare', cmpMode); applyCmp();
+});
 function applyCmp() {
   $('#pv').className = 'pv mode-' + cmpMode + (showOrigM ? ' show-orig' : '');
   $('#res-title').textContent = cmpMode === 'slider' ? '원본 ↔ 픽셀 결과' : '픽셀 결과';
+  setCmpD(cmpMode);
+  setCmpM(cmpMode === 'slider' ? 'slider' : showOrigM ? 'orig' : 'result');
 }
-$('#m-cmp').addEventListener('click', (e) => {
-  showOrigM = !showOrigM;
-  e.currentTarget.setAttribute('aria-pressed', String(showOrigM));
-  e.currentTarget.textContent = showOrigM ? '결과 보기' : '원본 보기';
-  applyCmp();
-});
-$('#m-cmp2').addEventListener('click', () => $('#m-cmp').click());
 // 모바일 저장 바: 접기/펼치기 (기본 접힘)
 const foldBtn = $('#m-save-fold');
 function setFold(openNow) {
@@ -714,6 +716,6 @@ $$('.save-btn-main').forEach((b) => b.addEventListener('click', (e) => {
 // ================= 시작 =================
 Editor.init({ go });
 Pattern.init({ go, baseName });
-Game.init({ go, baseName });
+Game.init({ go, baseName, refreshNav });
 show1('empty');
 go(1, { noFocus: true });

@@ -51,8 +51,30 @@ export function init(c) {
   $('#g-hint').addEventListener('click', hint);
   $('#g-undo').addEventListener('click', undo);
   $('#g-back').addEventListener('click', () => show('level'));
+  // 중간 저장 / 불러오기
+  $('#g-save').addEventListener('click', saveGame);
+  $('#g-load').addEventListener('click', () => loadGame());
+  document.querySelector('#g-play .m-bar [data-act=save]').addEventListener('click', saveGame);
+  document.querySelector('#g-play .m-bar [data-act=load]').addEventListener('click', () => loadGame());
+  $('#lv-load').addEventListener('click', () => loadGame());
+  $('#s1-load').addEventListener('click', () => loadGame());
+  $('#lv-del').addEventListener('click', () => {
+    try { localStorage.removeItem(SAVE_KEY); } catch {}
+    renderSaved(); toast('저장한 게임을 지웠어요.');
+  });
+  renderSaved();
+  // 모바일 아래 메뉴: 접으면 색 번호만 보인다
+  const fold = $('#m-game-fold');
+  const setFold = (openNow) => {
+    fold.setAttribute('aria-expanded', String(openNow));
+    fold.setAttribute('aria-label', openNow ? '도구 메뉴 접기' : '도구 메뉴 펼치기');
+    $('#m-game-more').hidden = !openNow;
+    save('pixel.ui.mGameOpen', openNow);
+  };
+  fold.addEventListener('click', () => setFold(fold.getAttribute('aria-expanded') !== 'true'));
+  setFold(load('pixel.ui.mGameOpen', false));
   $('#dn-again').addEventListener('click', () => { newGame(); show('play'); });
-  $('#dn-level').addEventListener('click', () => { G = null; show('level'); });
+  $('#dn-level').addEventListener('click', () => { if (S.art) G = null; show('level'); });
   $('#dn-png').addEventListener('click', (e) => busy(e.currentTarget, savePng));
   $('#dn-gif').addEventListener('click', (e) => busy(e.currentTarget, saveGif));
   segmented($('#dn-len'), load('pixel.ui.tlLen', 5), (v) => save('pixel.ui.tlLen', +v));
@@ -113,9 +135,10 @@ function msg(t, warn = false) {
 
 function gameArt() { return sortByLuma(compact(S.art)); }
 
+export const hasGame = () => !!G;
 export function enter(want) {
-  if (!S.art) return;
-  if (G && G.ver !== S.artVer) {
+  if (!S.art && !G) return;
+  if (G && !G.fromSave && G.ver !== S.artVer) {
     if (!G.done && G.order.length) toast('그림이 바뀌어서 진행 중이던 게임을 새로 시작해요.', 'warn');
     G = null;
   }
@@ -134,7 +157,8 @@ function show(which) {
 }
 
 function renderLevel() {
-  const art = G && !G.done ? G.art : gameArt();
+  const art = G && (!G.done || !S.art) ? G.art : gameArt();
+  renderSaved();
   const n = art.w * art.h;
   const k = clamp(Math.floor(480 / Math.max(art.w, art.h)), 1, 24);
   const lv = $('#lv-cv');
@@ -168,7 +192,9 @@ function renderLevel() {
 }
 
 function newGame() {
-  const art = gameArt();
+  // 불러온 게임만 있고 변환한 그림이 없으면 그 그림으로 새로 시작
+  const art = !S.art && G ? G.art : gameArt();
+  const fromSave = !S.art && !!G;
   const n = art.w * art.h;
   const left = new Array(art.pal.length).fill(0);
   for (const p of art.idx) left[p]++;
@@ -176,7 +202,7 @@ function newGame() {
     ver: S.artVer, art, w: art.w, h: art.h, n,
     painted: new Uint8Array(n), order: [], undo: [], left,
     sel: 0, wandLeft: 3, hints: hintsChoice, hintsUsed: 0, hintCell: -1, wandUsed: 0,
-    elapsed: 0, started: 0, done: false, lastPctSaid: 0,
+    elapsed: 0, started: 0, done: false, lastPctSaid: 0, fromSave,
   };
   mode = 'tap'; setMode('tap');
   cursor = { x: 0, y: 0 };
@@ -495,3 +521,59 @@ async function saveGif() {
   } finally { prog.hidden = true; }
 }
 void TEXTURES;
+
+// ---------------- 중간 저장 / 불러오기 ----------------
+const SAVE_KEY = 'pixel.game.save';
+function savedData() { const d = load(SAVE_KEY, null); return d && d.v === 1 && d.art ? d : null; }
+function describe(d) {
+  const pct = Math.floor((d.order.length / (d.art.w * d.art.h)) * 100);
+  const dt = new Date(d.at);
+  const when = `${dt.getMonth() + 1}월 ${dt.getDate()}일 ${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
+  return `「${d.name}」 ${d.art.w}×${d.art.h}칸 · ${d.art.pal.length}색 · ${pct}% 칠함 · ${when} 저장`;
+}
+function renderSaved() {
+  const d = savedData();
+  for (const [box, info] of [['#lv-saved', '#lv-saved-info'], ['#s1-saved', '#s1-saved-info']]) {
+    $(box).hidden = !d;
+    if (d) $(info).textContent = describe(d);
+  }
+  const gi = $('#g-save-info');
+  if (gi) gi.textContent = d ? `저장된 게임: ${describe(d)}` : '저장해 두면 나중에 이 기기에서 이어서 칠할 수 있어요. 저장 칸은 하나라서 새로 저장하면 덮어써요.';
+}
+function saveGame() {
+  if (!G) return;
+  if (G.done) { msg('이미 다 칠한 그림이에요. 완성 화면에서 저장해 주세요.', true); return; }
+  const data = {
+    v: 1, at: Date.now(), name: ctx0.baseName(),
+    art: { w: G.w, h: G.h, pal: G.art.pal, idx: Array.from(G.art.idx) },
+    order: G.order.slice(), hints: G.hints, hintsUsed: G.hintsUsed, wandLeft: G.wandLeft, wandUsed: G.wandUsed,
+    elapsed: elapsed(), sel: G.sel,
+  };
+  if (!save(SAVE_KEY, data)) { msg('✕ 저장하지 못했어요. 브라우저 저장 공간이 부족하거나 막혀 있어요.', true); return; }
+  renderSaved();
+  msg(`✓ 중간 저장했어요 (${Math.floor((G.order.length / G.n) * 100)}%). 「불러오기」로 언제든 이어서 할 수 있어요.`);
+  toast('중간 저장했어요.');
+}
+function loadGame() {
+  const d = savedData();
+  if (!d) { toast('저장한 게임이 없어요. 게임 중에 「중간 저장」을 눌러 주세요.', 'warn'); return; }
+  pauseTimer();
+  const art = { w: d.art.w, h: d.art.h, pal: d.art.pal.slice(), idx: Uint16Array.from(d.art.idx) };
+  const n = art.w * art.h;
+  const painted = new Uint8Array(n);
+  const left = new Array(art.pal.length).fill(0);
+  for (const p of art.idx) left[p]++;
+  for (const i of d.order) { painted[i] = 1; left[art.idx[i]]--; }
+  const pct = Math.floor((d.order.length / n) * 100);
+  G = {
+    ver: S.artVer, art, w: art.w, h: art.h, n, painted, order: d.order.slice(), undo: [], left,
+    sel: Math.min(d.sel || 0, art.pal.length - 1), wandLeft: d.wandLeft, hints: d.hints, hintsUsed: d.hintsUsed, hintCell: -1, wandUsed: d.wandUsed,
+    elapsed: d.elapsed || 0, started: 0, done: false, lastPctSaid: Math.floor(pct / 10) * 10, fromSave: true,
+  };
+  if (G.left[G.sel] === 0) G.sel = Math.max(0, G.left.findIndex((v) => v > 0));
+  mode = 'tap'; setMode('tap');
+  cursor = { x: 0, y: 0 }; gcs = 0;
+  ctx0.refreshNav && ctx0.refreshNav();
+  if (S.step !== 5) ctx0.go(5, { sub: 'play' }); else show('play');
+  msg(`✓ 저장한 게임을 불러왔어요 (${pct}%). 이어서 칠해 보세요.`);
+}

@@ -235,6 +235,9 @@ input.hue { -webkit-appearance: none; appearance: none; width: 100%; height: 14p
 .switch[aria-checked="true"]::after { left: 24px; }
 .switch:disabled { opacity: .5; }
 
+.saved-box { display: flex; flex-direction: column; gap: 8px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--note); width: 100%; max-width: 420px; }
+.m-view-row { width: 100%; }
+.m-view-row .opts { width: 100%; }
 /* 내 이펙트 만들기 */
 .mk { background: var(--note); margin: 0 -20px; padding: 20px; border-top: 1px solid var(--line); }
 .mk input[type=text] { width: 100%; margin-top: 4px; }
@@ -316,6 +319,13 @@ progress { width: 100%; height: 10px; accent-color: var(--primary); }
   .pv.mode-side.show-orig .fig-res { display: none; }
   .pv.mode-slider #m-cmp { display: none; }
   .m-bar.m-fold-bar { padding: 4px 16px; gap: 0; }
+  .m-game-bar { padding-top: 6px; padding-bottom: 8px; }
+  .m-game-bar .status-line:empty { display: none; }
+  .m-game-bar .status-line { font-size: 13px; min-height: 0; }
+  .m-chev { flex: none; width: 44px; padding: 0; }
+  .m-chev .chev { transition: transform .15s; }
+  .m-chev[aria-expanded="true"] .chev { transform: rotate(180deg); }
+  #m-game-more { padding-bottom: 0; }
   .m-fold { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 48px; padding: 0; border: none; background: none; color: var(--text); font-size: 15px; font-weight: 700; cursor: pointer; text-align: left; }
   .m-fold-txt { flex: none; }
   .m-fold-st { flex: 1; min-width: 0; font-size: 13px; font-weight: 500; color: var(--success); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
