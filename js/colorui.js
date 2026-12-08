@@ -1,40 +1,55 @@
-// 색 고르기 (SV 사각형 + 색상 슬라이더 + HEX) / 색 목록 편집 / 팔레트 모음(추가·수정·삭제)
-import { h, hexToRgb, rgbToHex, rgbToHsv, hsvToRgb, normHex, clamp, load, save, colorName } from './util.js';
+// 색 고르기 (SV 사각형 + 색조 + 헥스 코드) / 색 목록 편집 / 팔레트 모음(추가·수정·삭제) — 목업 Main 구조
+import { h, hexToRgb, rgbToHex, rgbToHsv, hsvToRgb, normHex, clamp, load, save, colorName, luma } from './util.js';
 
 let uid = 0;
+const svg = (d, fill = true) => {
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  s.setAttribute('width', '20'); s.setAttribute('height', '20'); s.setAttribute('viewBox', '0 0 24 24'); s.setAttribute('aria-hidden', 'true');
+  const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  p.setAttribute('d', d);
+  if (fill) p.setAttribute('fill', 'currentColor');
+  else { p.setAttribute('fill', 'none'); p.setAttribute('stroke', 'currentColor'); p.setAttribute('stroke-width', '2'); p.setAttribute('stroke-linejoin', 'round'); }
+  s.append(p);
+  return s;
+};
+export const ICON = {
+  save: 'M5 3h11l4 4v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM7 3v5h8V3M7 21v-7h10v7',
+  pen: 'M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z',
+  x: 'M19 6.41 17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z',
+};
+export { svg };
 
-/** 포토샵식 색 고르기. onInput(hex) */
+/** 포토샵식 색 고르기. onInput(hex). title: 「색상 N 고르기」 같은 제목 */
 export function ColorPicker(onInput) {
   const id = 'cp' + ++uid;
   let H = 0, S = 0, V = 0;
-  const sv = h('div', {
-    class: 'cp-sv', tabindex: '0', role: 'slider', 'aria-label': '채도와 밝기 (방향키로 조절)',
-    'aria-valuemin': '0', 'aria-valuemax': '100',
-  });
+  const titleTxt = h('span', {}, '색 고르기');
+  const chip = h('span', { class: 'cp-chip', 'aria-hidden': 'true' });
+  const sv = h('div', { class: 'cp-sv', tabindex: '0', role: 'slider', 'aria-label': '색상 영역에서 색 고르기 (방향키로 채도·밝기 조절)', 'aria-valuemin': '0', 'aria-valuemax': '100' });
   const svDot = h('span', { class: 'cp-sv-dot', 'aria-hidden': 'true' });
   sv.append(svDot);
-  const hue = h('input', { type: 'range', min: '0', max: '359', class: 'cp-hue', 'aria-label': '색상', id: id + 'h' });
-  const hex = h('input', { type: 'text', class: 'cp-hex', id: id + 'x', maxlength: '7', spellcheck: 'false', autocomplete: 'off', inputmode: 'text' });
-  const hexErr = h('p', { class: 'cp-err', id: id + 'e', 'aria-live': 'polite' });
-  const swatch = h('span', { class: 'cp-now', 'aria-hidden': 'true' });
-  const root = h('div', { class: 'cp' },
+  const hueOut = h('output', { class: 'out', for: id + 'h' });
+  const hue = h('input', { type: 'range', min: '0', max: '359', step: '1', class: 'hue', id: id + 'h' });
+  const hex = h('input', { type: 'text', class: 'cp-hex', id: id + 'x', maxlength: '7', spellcheck: 'false', autocomplete: 'off', 'aria-describedby': id + 'e' });
+  const hexMsg = h('p', { class: 'cp-err', id: id + 'e' }, '#과 6자리로 적어요. 예: #2F45C5');
+  const root = h('div', { class: 'cp-block' },
+    h('div', { class: 'cp-title' }, titleTxt, chip),
     sv,
-    h('div', { class: 'cp-row' },
-      h('label', { class: 'sr-only', for: id + 'h' }, '색상'), hue),
-    h('div', { class: 'cp-row' }, swatch,
-      h('label', { for: id + 'x', class: 'cp-hex-label' }, 'HEX'), hex),
-    hexErr);
-  hex.setAttribute('aria-describedby', id + 'e');
+    h('div', { class: 'lbl-row' }, h('label', { for: id + 'h', class: 'small-lbl', style: { margin: '0' } }, '색조'), hueOut),
+    hue,
+    h('div', { style: { marginTop: '16px' } },
+      h('label', { for: id + 'x', class: 'small-lbl' }, '헥스 코드'), hex, hexMsg));
 
   const cur = () => { const [r, g, b] = hsvToRgb(H, S, V); return rgbToHex(r, g, b); };
-  const paint = (fromHex) => {
-    sv.style.background = `linear-gradient(to top,#000,transparent),linear-gradient(to right,#fff,hsl(${H},100%,50%))`;
+  const paint = (keepHex) => {
+    sv.style.background = `linear-gradient(to top,#000,rgba(0,0,0,0)),linear-gradient(to right,#fff,hsl(${H},100%,50%))`;
     svDot.style.left = S * 100 + '%';
     svDot.style.top = (1 - V) * 100 + '%';
     hue.value = Math.round(H);
+    hueOut.textContent = Math.round(H) + '°';
     const c = cur();
-    if (!fromHex) hex.value = c;
-    swatch.style.background = c;
+    if (!keepHex) hex.value = c;
+    chip.style.background = c;
     sv.setAttribute('aria-valuenow', Math.round(S * 100));
     sv.setAttribute('aria-valuetext', `채도 ${Math.round(S * 100)}%, 밝기 ${Math.round(V * 100)}% · ${colorName(c)} ${c}`);
   };
@@ -44,7 +59,7 @@ export function ColorPicker(onInput) {
     const [hh, s, v] = rgbToHsv(r, g, b);
     if (s > 0 && v > 0) H = hh;
     S = s; V = v;
-    hexErr.textContent = '';
+    hex.removeAttribute('aria-invalid'); hexMsg.className = 'cp-err'; hexMsg.textContent = '#과 6자리로 적어요. 예: #2F45C5';
     paint();
   };
   const fromPointer = (e) => {
@@ -66,12 +81,12 @@ export function ColorPicker(onInput) {
   hue.addEventListener('input', () => { H = +hue.value; paint(); fire(); });
   const commitHex = () => {
     const v = normHex(hex.value);
-    if (!v) { hexErr.textContent = '#과 6자리(0~9, A~F)로 적어 주세요. 예: #2F45C5'; return; }
+    if (!v) { hex.setAttribute('aria-invalid', 'true'); hexMsg.className = 'cp-err bad'; hexMsg.textContent = '✕ #과 6자리(0~9, A~F)로 적어 주세요. 예: #2F45C5'; return; }
     set(v); fire();
   };
   hex.addEventListener('change', commitHex);
   hex.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); commitHex(); } });
-  return { el: root, set, get: cur };
+  return { el: root, set, get: cur, setTitle: (t) => { titleTxt.textContent = t; } };
 }
 
 /** localStorage에 두는 팔레트 모음 */
@@ -86,8 +101,7 @@ export class PaletteStore {
   add(colors) {
     if (this.items.length >= this.max) return null;
     this.counter++;
-    let name = `내 색 ${this.counter}`;
-    const item = { name, colors: colors.slice() };
+    const item = { name: `내 색 ${this.counter}`, colors: colors.slice() };
     this.items.unshift(item);
     this.persist();
     return item;
@@ -95,123 +109,135 @@ export class PaletteStore {
   remove(i) { const [x] = this.items.splice(i, 1); this.persist(); return x; }
   update(i, patch) { Object.assign(this.items[i], patch); this.persist(); }
   reset() { this.items = this.copyDefaults(); this.counter = 0; this.persist(); }
+  isDefault() { return JSON.stringify(this.items) === JSON.stringify(this.copyDefaults()); }
 }
 
+const strip = (cols) => `linear-gradient(to right,${cols.map((c, i) => `${c} ${(i / cols.length) * 100}% ${((i + 1) / cols.length) * 100}%`).join(',')})`;
+
 /**
- * 색 목록 편집기 (그라데이션 1~10 / 이펙트 1~8 / 칸 고치기 색 등에서 재사용)
- * opts: { title, min, max, colors, onChange(colors), store?: PaletteStore, note? }
+ * 색 목록 편집기 (그라데이션 1~10 / 이펙트 1~8 공용)
+ * opts: { title, itemWord, min, max, colors, onChange, store, storeTitle, saveLabel, tone, autoSort }
  */
 export function ColorListEditor(opts) {
-  const id = 'cl' + ++uid;
+  const word = opts.itemWord || '색상';
   let colors = opts.colors.slice();
   let sel = 0;
-  let editing = false;
+  let managing = false;
   let renaming = -1;
+  let autoSort = opts.autoSort ? load(opts.autoSort, true) : false;
+  const tid = 'cl' + ++uid;
 
   const picker = ColorPicker((hx) => { colors[sel] = hx; renderSwatches(); emit(); });
-  const saveBtn = opts.store ? h('button', { type: 'button', class: 'icon-btn save-btn', 'aria-label': '지금 색을 팔레트 모음에 저장', 'data-tip': '지금 색을 팔레트 모음에 저장' },
-    h('span', { 'aria-hidden': 'true' }, '💾'), h('span', { class: 'save-label', 'aria-hidden': 'true' }, '저장')) : null;
-  const swatches = h('div', { class: 'swatches', role: 'group', 'aria-label': `${opts.title} 목록` });
-  const plus = h('button', { type: 'button', class: 'btn btn-sm', 'aria-label': '색 하나 더하기' }, '＋');
-  const minus = h('button', { type: 'button', class: 'btn btn-sm', 'aria-label': '고른 색 빼기' }, '－');
-  const countTxt = h('span', { class: 'muted' });
-  const head = h('div', { class: 'cl-head' },
-    h('h3', { class: 'cl-title', id: id + 't' }, opts.title),
-    saveBtn);
-  const root = h('div', { class: 'cl', role: 'group', 'aria-labelledby': id + 't' },
-    head,
-    opts.note ? h('p', { class: 'help' }, opts.note) : null,
-    swatches,
-    h('div', { class: 'cl-count' }, minus, plus, countTxt),
-    picker.el);
-
-  let listWrap, list, editBtn, resetBtn, status, fullMsg;
-  if (opts.store) {
-    list = h('ul', { class: 'pal-list', 'aria-label': '팔레트 모음' });
-    editBtn = h('button', { type: 'button', class: 'btn btn-sm btn-ghost', 'aria-pressed': 'false' }, '수정');
-    resetBtn = h('button', { type: 'button', class: 'btn btn-sm btn-ghost' }, '기본값으로 되돌리기');
-    status = h('p', { class: 'status-ok', role: 'status', 'aria-live': 'polite' });
-    fullMsg = h('p', { class: 'help', id: id + 'full' });
-    listWrap = h('div', { class: 'pal' },
-      h('div', { class: 'pal-head' }, h('h4', {}, '팔레트 모음'), h('div', { class: 'pal-actions' }, editBtn)),
-      list, status, fullMsg, resetBtn);
-    root.append(listWrap);
-    saveBtn.addEventListener('click', () => {
-      const item = opts.store.add(colors);
-      if (!item) return;
-      setStatus(`✓ 「${item.name}」으로 맨 위에 저장했어요. 이름은 「수정」에서 바꿔요.`);
-      renderList();
-    });
-    editBtn.addEventListener('click', () => { editing = !editing; renaming = -1; renderList(); });
-    resetBtn.addEventListener('click', () => { opts.store.reset(); editing = false; renaming = -1; setStatus('✓ 처음 추천 목록으로 되돌렸어요.'); renderList(); });
+  const saveBtn = h('button', { type: 'button', class: 'btn save-ico', 'aria-label': opts.saveLabel || '지금 색을 팔레트 모음에 저장' },
+    svg(ICON.save, false), h('span', { class: 'm-lbl', 'aria-hidden': 'true' }, '저장'));
+  const minus = h('button', { type: 'button', class: 'btn icon-btn', 'aria-label': `${word} 하나 줄이기` }, '−');
+  const plus = h('button', { type: 'button', class: 'btn icon-btn', 'aria-label': `${word} 하나 늘리기` }, '+');
+  const count = h('span', { class: 'cl-count', 'aria-live': 'polite' });
+  const bar = h('div', { class: 'tone-bar', 'aria-hidden': 'true' });
+  const swatches = h('div', { class: 'swatches', role: 'group', 'aria-labelledby': tid });
+  const countHelp = h('p', { class: 'help' });
+  const sec = h('section', { class: 'sec' },
+    h('div', { class: 'cl-head' },
+      h('div', { class: 'sec-title', id: tid }, opts.title),
+      h('div', { class: 'cl-tools' },
+        h('span', { class: 'tipwrap' }, saveBtn, h('span', { class: 'tip', role: 'tooltip' }, opts.saveLabel || '지금 색을 팔레트 모음에 저장')),
+        minus, count, plus)),
+    opts.tone ? h('div', {}, bar, h('div', { class: 'tone-ends', 'aria-hidden': 'true' }, h('span', {}, '어두운 곳'), h('span', {}, '밝은 곳'))) : bar,
+    swatches, countHelp);
+  if (opts.autoSort) {
+    const cb = h('input', { type: 'checkbox' });
+    cb.checked = autoSort;
+    cb.addEventListener('change', () => { autoSort = cb.checked; save(opts.autoSort, autoSort); if (autoSort) { sortNow(); renderSwatches(); emit(); } });
+    sec.append(h('label', { class: 'check' }, cb, '밝기순으로 자동 정렬'));
   }
-  const setStatus = (t) => { status.textContent = ''; requestAnimationFrame(() => { status.textContent = t; }); };
+  sec.append(picker.el);
 
+  // 팔레트 모음
+  const st = opts.store;
+  const manageBtn = h('button', { type: 'button', class: 'btn', 'aria-pressed': 'false', style: { minWidth: '76px' } }, '수정');
+  const list = h('ul', { class: 'pal-grid', 'aria-labelledby': tid + 'p' });
+  const status = h('p', { class: 'status-line', role: 'status', 'aria-live': 'polite' });
+  const resetBtn = h('button', { type: 'button', class: 'btn' }, '기본으로 되돌리기');
+  sec.append(h('div', { class: 'cp-block' },
+    h('div', { class: 'pal-head' }, h('div', { class: 'sec-title', id: tid + 'p' }, opts.storeTitle || '추천 팔레트'), manageBtn),
+    list, status, h('div', { class: 'opts opts-auto', style: { marginTop: '8px' } }, resetBtn)));
+
+  const say = (t, bad) => { status.style.color = bad ? 'var(--error)' : ''; status.textContent = ''; requestAnimationFrame(() => { status.textContent = t; }); };
+  const sortNow = () => {
+    const cur = colors[sel];
+    colors.sort((a, b) => luma(a) - luma(b));
+    sel = Math.max(0, colors.indexOf(cur));
+  };
   function emit() { opts.onChange && opts.onChange(colors.slice()); }
 
   function renderSwatches() {
     swatches.textContent = '';
     colors.forEach((c, i) => {
-      const b = h('button', {
-        type: 'button', class: 'sw', 'aria-pressed': String(i === sel),
-        'aria-label': `${i + 1}번 색 ${colorName(c)} ${c}${i === sel ? ' (고르는 중)' : ''}`,
-        style: { '--c': c },
-      });
-      b.addEventListener('click', () => { sel = i; picker.set(colors[i]); renderSwatches(); });
+      const b = h('button', { type: 'button', class: 'sw', 'aria-pressed': String(i === sel), 'aria-label': `${word} ${i + 1} ${c} 편집`, style: { '--c': c } });
+      b.addEventListener('click', () => { sel = i; picker.set(colors[i]); picker.setTitle(`${word} ${i + 1} 고르기`); renderSwatches(); });
       swatches.append(b);
     });
     minus.disabled = colors.length <= opts.min;
     plus.disabled = colors.length >= opts.max;
-    countTxt.textContent = `${colors.length}색 (${opts.min}~${opts.max})`;
+    count.textContent = `${colors.length}개`;
+    bar.style.background = strip(colors);
+    picker.setTitle(`${word} ${sel + 1} 고르기`);
+    countHelp.textContent = opts.countHelp ? opts.countHelp(colors.length) : `${opts.min}~${opts.max}개까지 고를 수 있어요.`;
   }
 
   function renderList() {
-    if (!opts.store) return;
-    const st = opts.store;
-    editBtn.textContent = editing ? '수정 끝' : '수정';
-    editBtn.setAttribute('aria-pressed', String(editing));
+    manageBtn.textContent = managing ? '수정 끝' : '수정';
+    manageBtn.setAttribute('aria-pressed', String(managing));
     list.textContent = '';
     st.items.forEach((it, i) => {
-      const chips = h('span', { class: 'pal-chips', 'aria-hidden': 'true' }, it.colors.map((c) => h('span', { style: { background: c } })));
       const apply = h('button', { type: 'button', class: 'pal-apply', 'aria-label': `${it.name} 적용 (${it.colors.length}색)` },
-        chips, h('span', { class: 'pal-name' }, it.name));
+        h('span', { class: 'pal-strip', 'aria-hidden': 'true', style: { background: strip(it.colors) } }), it.name);
       apply.addEventListener('click', () => {
         colors = it.colors.slice(0, opts.max);
         while (colors.length < opts.min) colors.push('#FFFFFF');
-        sel = 0; picker.set(colors[0]); renderSwatches(); emit();
-        setStatus(`✓ 「${it.name}」을(를) 적용했어요.`);
+        sel = 0; if (autoSort) sortNow();
+        picker.set(colors[sel]); renderSwatches(); emit();
+        say(`✓ 「${it.name}」을(를) 적용했어요.`);
       });
-      const li = h('li', { class: 'pal-item' }, apply);
-      if (editing) {
-        if (renaming === i) {
-          const inp = h('input', { type: 'text', maxlength: '12', value: it.name, 'aria-label': '팔레트 이름 (12자까지)', class: 'pal-rename' });
-          const ok = h('button', { type: 'button', class: 'btn btn-sm btn-primary' }, '이름 저장');
-          const over = h('button', { type: 'button', class: 'btn btn-sm' }, '현재 색으로 덮어쓰기');
-          const cancel = h('button', { type: 'button', class: 'btn btn-sm btn-ghost' }, '취소');
-          ok.addEventListener('click', () => {
-            const nm = inp.value.trim().slice(0, 12) || it.name;
-            st.update(i, { name: nm }); renaming = -1; renderList(); setStatus(`✓ 이름을 「${nm}」(으)로 바꿨어요.`);
-          });
-          inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') ok.click(); if (e.key === 'Escape') cancel.click(); });
-          over.addEventListener('click', () => { st.update(i, { colors: colors.slice() }); renaming = -1; renderList(); setStatus(`✓ 「${it.name}」을(를) 지금 색으로 덮어썼어요.`); });
-          cancel.addEventListener('click', () => { renaming = -1; renderList(); });
-          li.append(h('div', { class: 'pal-edit' }, inp, h('div', { class: 'row-wrap' }, ok, over, cancel)));
-          setTimeout(() => inp.focus(), 0);
-        } else {
-          const ed = h('button', { type: 'button', class: 'icon-btn', 'aria-label': `${it.name} 수정` }, '✎');
-          const del = h('button', { type: 'button', class: 'icon-btn danger', 'aria-label': `${it.name} 삭제` }, '✕');
-          ed.addEventListener('click', () => { renaming = i; renderList(); });
-          del.addEventListener('click', () => { const x = st.remove(i); renderList(); setStatus(`✓ 「${x.name}」을(를) 지웠어요.`); (list.querySelector('button') || editBtn).focus(); });
-          li.append(h('span', { class: 'pal-tools' }, ed, del));
+      const card = h('li', { class: 'pal-card' }, apply);
+      if (managing) {
+        const editing = renaming === i;
+        const pen = h('button', { type: 'button', class: 'btn', 'aria-label': `${it.name} 수정`, 'aria-pressed': String(editing) }, svg(ICON.pen));
+        const del = h('button', { type: 'button', class: 'btn btn-danger', 'aria-label': `${it.name} 삭제` }, svg(ICON.x));
+        pen.addEventListener('click', () => { renaming = editing ? -1 : i; renderList(); });
+        del.addEventListener('click', () => {
+          const x = st.remove(i); if (renaming === i) renaming = -1; renderList();
+          say(`✓ 「${x.name}」을(를) 지웠어요.`);
+          (list.querySelector('button') || manageBtn).focus();
+        });
+        card.append(h('div', { class: 'pal-tools' }, pen, del));
+        if (editing) {
+          const inp = h('input', { type: 'text', maxlength: '12', value: it.name, 'aria-label': `${it.name} 이름 (12자까지)` });
+          inp.addEventListener('change', () => { const nm = inp.value.trim().slice(0, 12) || it.name; st.update(i, { name: nm }); say(`✓ 이름을 「${nm}」(으)로 바꿨어요.`); });
+          const over = h('button', { type: 'button', class: 'btn' }, '지금 색으로 덮어쓰기');
+          over.addEventListener('click', () => { st.update(i, { colors: colors.slice() }); renderList(); say(`✓ 「${st.items[i].name}」을(를) 지금 색으로 덮어썼어요.`); });
+          const done = h('button', { type: 'button', class: 'btn' }, '완료');
+          done.addEventListener('click', () => { const nm = inp.value.trim().slice(0, 12) || it.name; st.update(i, { name: nm }); renaming = -1; renderList(); });
+          inp.addEventListener('keydown', (e) => { if (e.key === 'Enter') done.click(); });
+          card.append(h('div', { class: 'pal-edit' }, inp, over, done));
         }
       }
-      list.append(li);
+      list.append(card);
     });
     const full = st.items.length >= st.max;
     saveBtn.disabled = full;
-    fullMsg.textContent = full ? `팔레트 모음이 가득 찼어요(최대 ${st.max}개). 「수정」에서 하나를 지우면 다시 저장할 수 있어요.` : '';
+    resetBtn.disabled = st.isDefault();
+    if (full) say(`팔레트 모음이 가득 찼어요(최대 ${st.max}개). 「수정」에서 하나를 지우면 다시 저장할 수 있어요.`, true);
   }
 
+  saveBtn.addEventListener('click', () => {
+    const item = st.add(colors);
+    if (!item) return;
+    renderList();
+    say(`✓ 「${item.name}」으로 맨 위에 저장했어요. 이름은 「수정」에서 바꿔요.`);
+  });
+  manageBtn.addEventListener('click', () => { managing = !managing; renaming = -1; renderList(); });
+  resetBtn.addEventListener('click', () => { st.reset(); managing = false; renaming = -1; renderList(); say('✓ 처음 추천 목록으로 되돌렸어요.'); });
   plus.addEventListener('click', () => {
     if (colors.length >= opts.max) return;
     colors.splice(sel + 1, 0, colors[sel] || '#FFFFFF'); sel++;
@@ -226,7 +252,7 @@ export function ColorListEditor(opts) {
   picker.set(colors[0] || '#000000');
   renderSwatches(); renderList();
   return {
-    el: root,
+    el: sec,
     setColors(c) { colors = c.slice(); sel = Math.min(sel, colors.length - 1); picker.set(colors[sel]); renderSwatches(); },
     getColors: () => colors.slice(),
   };

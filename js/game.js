@@ -21,25 +21,32 @@ const cv = $('#g-cv');
 let setTexA, setTexB, setMode;
 
 const difficulty = (n) => (n <= 300 ? '쉬움' : n <= 1200 ? '보통' : '어려움');
-const fmtTime = (s) => { s = Math.floor(s); const m = Math.floor(s / 60); return m >= 60 ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}` : `${m}:${String(s % 60).padStart(2, '0')}`; };
+const fmtTime = (s) => { s = Math.floor(s); const m = Math.floor(s / 60); return m >= 60 ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}` : `${String(m).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
 const fmtTimeKo = (s) => { s = Math.floor(s); const m = Math.floor(s / 60); return m ? `${m}분 ${s % 60}초` : `${s}초`; };
 
 export function init(c) {
   ctx0 = c;
-  segmented($('#lv-hints'), hintsChoice, (v) => { hintsChoice = +v; save('pixel.ui.hints', hintsChoice); });
+  segmented($('#lv-hints'), hintsChoice, (v) => { hintsChoice = +v; save('pixel.ui.hints', hintsChoice); if (sub === 'level') renderLevel(); });
   const num = $('#lv-num'); num.checked = showNum;
-  num.addEventListener('change', () => { showNum = num.checked; save('pixel.ui.shownum', showNum); if (G) draw(); });
+  num.addEventListener('change', () => { showNum = num.checked; save('pixel.ui.shownum', showNum); if (G) draw(); if (sub === 'level') renderLevel(); });
   $('#lv-start').addEventListener('click', () => { if (!G || G.done) newGame(); show('play'); });
-  setMode = segmented($('#g-mode'), mode, (v) => {
+  const setModeA = segmented($('#g-mode'), mode, (v) => pickMode(v));
+  const mModes = [...document.querySelectorAll('#g-play .m-bar [data-mode]')];
+  mModes.forEach((b) => b.addEventListener('click', () => pickMode(b.dataset.mode)));
+  setMode = (v) => { setModeA(v); mModes.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.mode === v))); };
+  function pickMode(v) {
     if (v === 'wand' && G.wandLeft <= 0) { setMode('tap'); msg('이어 칠하기를 다 썼어요. 한 칸씩 칠해 주세요.', true); return; }
-    mode = v; msg(v === 'wand' ? `이어 칠하기: 칸을 누르면 같은 번호로 이어진 칸을 한꺼번에 칠해요 (남은 ${G.wandLeft}번).` : '한 칸씩 칠해요. 끌어서 여러 칸을 칠할 수도 있어요.');
-  });
+    mode = v; setMode(v);
+    msg(v === 'wand' ? `이어 칠하기: 칸을 누르면 같은 번호로 이어진 칸을 한꺼번에 칠해요 (남은 ${G.wandLeft}번).` : '한 칸씩 칠해요. 끌어서 여러 칸을 칠할 수도 있어요.');
+  }
+  document.querySelector('#g-play .m-bar [data-act=hint]').addEventListener('click', () => hint());
+  document.querySelector('#g-play .m-bar [data-act=undo]').addEventListener('click', () => undo());
   const onTex = (v) => { texture = v; save('pixel.ui.texture', v); setTexA(v); setTexB(v); if (sub === 'play') draw(); if (sub === 'done') renderDone(); texNote(); };
   setTexA = segmented($('#g-tex'), texture, onTex);
   setTexB = segmented($('#dn-tex'), texture, onTex);
   $('#g-zin').addEventListener('click', () => zoom(1));
   $('#g-zout').addEventListener('click', () => zoom(-1));
-  $('#g-ghost').addEventListener('click', (e) => { ghost = !ghost; e.currentTarget.setAttribute('aria-pressed', String(ghost)); draw(); msg(ghost ? '완성 모습을 흐리게 보여 줘요.' : '완성 모습 흐리게 보기를 껐어요.'); });
+  $('#g-ghost').addEventListener('change', (e) => { ghost = e.currentTarget.checked; draw(); msg(ghost ? '완성 모습을 흐리게 보여 줘요.' : '완성 모습 흐리게 보기를 껐어요.'); });
   $('#g-hint').addEventListener('click', hint);
   $('#g-undo').addEventListener('click', undo);
   $('#g-back').addEventListener('click', () => show('level'));
@@ -95,8 +102,9 @@ export function init(c) {
 
 function msg(t, warn = false) {
   const el = $('#g-msg');
-  el.classList.toggle('warn', warn);
+  el.classList.toggle('bad', warn);
   el.textContent = t;
+  const m = $('#g-msg-m'); m.textContent = t; m.classList.toggle('err', warn);
 }
 
 function gameArt() { return sortByLuma(compact(S.art)); }
@@ -136,20 +144,21 @@ function renderLevel() {
   add('색 수', `${art.pal.length}색`);
   add('난이도', `${difficulty(n)} (칸 수로 자동)`);
   add('예상 시간', `약 ${est}분`);
+  $('#lv-summary').textContent = `${art.w}×${art.h}칸 · ${art.pal.length}색 · 난이도 ${difficulty(n)} · 힌트 ${hintsChoice ? hintsChoice + '번' : '없음'} · 번호 ${showNum ? '보임' : '숨김'}`;
   const resume = $('#lv-resume');
   let restart = $('#lv-restart');
   if (G && !G.done && G.order.length) {
     resume.textContent = `진행 중인 게임이 있어요 (${Math.floor((G.order.length / G.n) * 100)}%).`;
-    $('#lv-start').textContent = '이어서 하기';
+    $('#lv-start').textContent = '이어서 하기 →';
     if (!restart) {
-      restart = h('button', { type: 'button', class: 'btn', id: 'lv-restart' }, '처음부터 새로 시작');
+      restart = h('button', { type: 'button', class: 'btn btn-block', id: 'lv-restart' }, '처음부터 새로 시작');
       restart.addEventListener('click', () => { newGame(); show('play'); });
       $('#lv-start').after(restart);
     }
     restart.hidden = false;
   } else {
     resume.textContent = '';
-    $('#lv-start').textContent = '게임 시작';
+    $('#lv-start').textContent = '시작하기 →';
     if (restart) restart.hidden = true;
   }
 }
@@ -172,8 +181,8 @@ function newGame() {
 
 function fitZoom() {
   if (gcs) return;
-  const wrapW = $('#g-wrap').clientWidth - 16 || 600;
-  gcs = clamp(Math.floor(wrapW / G.w), 8, 40);
+  const fitK = Math.min(($('#g-wrap').parentElement.clientWidth - 18) / G.w, (window.innerWidth <= 760 ? 282 : 542) / G.h);
+  gcs = clamp(Math.floor(fitK), 8, 40);
 }
 function zoom(d) {
   const steps = [6, 8, 10, 13, 16, 20, 24, 28, 32, 40, 48];
@@ -181,9 +190,11 @@ function zoom(d) {
   gcs = steps[clamp(i + d, 0, steps.length - 1)];
   draw(); texNote(); msg(`칸 크기 ${gcs}px`);
 }
+const TEX_HELP = { gem: '칠한 칸이 반짝이는 보석처럼 보여요.', thread: '칠한 칸이 십자수 실(✕)처럼 보여요.', basic: '칠한 칸이 단색 네모로 보여요.' };
 function texNote() {
-  const el = $('#g-tex-note');
-  el.textContent = texture !== 'basic' && gcs < MIN_TEXTURE_CELL ? '칸이 작아서 지금은 기본 질감으로 보여요. 확대(＋)하면 질감이 보여요.' : '칠한 칸에만 질감이 들어가요.';
+  const small = texture !== 'basic' && gcs < MIN_TEXTURE_CELL;
+  $('#g-tex-note').textContent = TEX_HELP[texture] + (small ? ' 칸이 작아서 지금은 기본으로 보여요. ＋ 크게를 누르면 질감이 보여요.' : '');
+  $('#dn-tex-note').textContent = TEX_HELP[texture];
 }
 
 function startTimer() {
@@ -291,29 +302,38 @@ function selectColor(k, quiet) {
 }
 
 function renderPal() {
-  const box = $('#g-pal'); box.textContent = '';
+  const box = $('#g-pal'), mbox = $('#m-g-pal');
+  box.textContent = ''; mbox.textContent = '';
   G.art.pal.forEach((hx, k) => {
-    const doneC = G.left[k] === 0;
-    const b = h('button', {
-      type: 'button', class: 'g-col', 'aria-pressed': String(k === G.sel), disabled: doneC,
-      'aria-label': `${k + 1}번 ${colorName(hx)}, ${doneC ? '완료' : `${G.left[k]}칸 남음`}`,
-    },
-    h('span', { class: 'chip', style: { background: hx, color: luma(hx) > 0.55 ? '#1D2433' : '#fff' }, 'aria-hidden': 'true' }, doneC ? '✓' : ''),
-    h('span', { 'aria-hidden': 'true' }, String(k + 1)),
-    h('span', { class: 'left', 'aria-hidden': 'true' }, doneC ? '✓ 완료' : `${G.left[k]}칸`));
+    const doneC = G.left[k] === 0, on = k === G.sel;
+    const lab = `${k + 1}번 ${colorName(hx)}${doneC ? ' 완료' : `, ${G.left[k]}칸 남음`}`;
+    const fg = luma(hx) > 0.55 ? '#1D2433' : '#FFFFFF';
+    const b = h('button', { type: 'button', class: 'col-btn g' + (doneC ? ' done' : ''), 'aria-pressed': String(on), 'aria-label': lab, disabled: doneC },
+      h('span', { class: 'chip', 'aria-hidden': 'true', style: { background: hx, color: fg } }, String(k + 1)),
+      h('span', { 'aria-hidden': 'true' }, doneC ? '✓ 완료' : `${G.left[k]}칸 남음`));
     b.addEventListener('click', () => selectColor(k));
     box.append(b);
+    const m = h('button', { type: 'button', class: 'm-sw', 'aria-pressed': String(on), 'aria-label': lab, disabled: doneC, style: { background: hx, color: fg } }, doneC ? '✓' : String(k + 1));
+    m.addEventListener('click', () => selectColor(k));
+    mbox.append(m);
   });
-  $('#g-wand-n').textContent = `(${G.wandLeft}번)`;
+  $('#g-wand-n').textContent = `남은 횟수 ${G.wandLeft}번`;
   $('#g-mode [data-v=wand]').disabled = G.wandLeft <= 0;
-  $('#g-hint-n').textContent = `(${G.hints}번)`;
+  document.querySelector('#g-play .m-bar [data-mode=wand]').disabled = G.wandLeft <= 0;
+  document.querySelector('#g-play .m-bar [data-mode=wand]').textContent = `이어 칠하기 ${G.wandLeft}`;
+  $('#g-hint-n').textContent = `${G.hints}번`;
+  document.querySelector('#g-play .m-hint-n').textContent = String(G.hints);
   $('#g-hint').disabled = G.hints <= 0;
+  document.querySelector('#g-play .m-bar [data-act=hint]').disabled = G.hints <= 0;
   $('#g-undo').disabled = !G.undo.length;
+  document.querySelector('#g-play .m-bar [data-act=undo]').disabled = !G.undo.length;
+  $('#g-sub').textContent = `${G.w} × ${G.h}칸 · ${G.art.pal.length}색`;
 }
 function updateProgress() {
   const pct = Math.floor((G.order.length / G.n) * 100);
-  $('#g-pct').textContent = `${pct}%`;
+  $('#g-pbar').setAttribute('aria-valuenow', String(pct));
   $('#g-bar').style.width = pct + '%';
+  $('#g-filled').textContent = `${G.order.length.toLocaleString('ko-KR')} / ${G.n.toLocaleString('ko-KR')}칸 채움 · ${pct}%`;
   $('#g-time').textContent = fmtTime(elapsed());
   const step = Math.floor(pct / 10) * 10;
   if (step > G.lastPctSaid && step < 100) { G.lastPctSaid = step; toast(`${step}% 칠했어요.`); }
@@ -327,14 +347,14 @@ function drawOne(i) {
 function cellAt2(c, i, x, y) {
   const p = G.art.idx[i], hex = G.art.pal[p];
   if (G.painted[i]) { drawTexCell(c, effectiveTexture(texture, gcs), hex, x, y, gcs); return; }
-  const hi = p === G.sel;
-  c.fillStyle = hi ? '#C3CCF4' : ghost ? mixGhost(hex) : '#E6E2D6';
+  const same = p === G.sel;
+  c.fillStyle = same ? '#FFFFFF' : ghost ? mixGhost(hex) : '#EFEBDD';
   c.fillRect(x, y, gcs, gcs);
-  c.strokeStyle = hi ? 'rgba(47,69,197,.45)' : 'rgba(29,36,51,.14)'; c.lineWidth = 1;
-  c.strokeRect(x + 0.5, y + 0.5, gcs - 1, gcs - 1);
+  if (same) { c.strokeStyle = '#2F45C5'; c.lineWidth = 1.5; c.strokeRect(x + 0.75, y + 0.75, gcs - 1.5, gcs - 1.5); }
+  else { c.strokeStyle = '#B7B2A0'; c.lineWidth = 0.5; c.strokeRect(x + 0.25, y + 0.25, gcs - 0.5, gcs - 0.5); }
   if (showNum && gcs >= 14) {
-    c.fillStyle = hi ? '#1D2433' : '#4A4F5E';
-    c.font = `${hi ? 800 : 600} ${Math.floor(gcs * (p >= 9 ? 0.42 : 0.5))}px system-ui, sans-serif`;
+    c.fillStyle = same ? '#1D2433' : '#4A4F5E';
+    c.font = `700 ${Math.floor(gcs * (p >= 9 ? 0.42 : 0.5))}px 'Noto Sans KR', system-ui, sans-serif`;
     c.textAlign = 'center'; c.textBaseline = 'middle';
     c.fillText(String(p + 1), x + gcs / 2, y + gcs / 2 + 0.5);
   }
@@ -344,7 +364,7 @@ function mixGhost(hex) {
   let v = ghostCache.get(hex);
   if (!v) {
     const n = parseInt(hex.slice(1), 16);
-    const m = (a) => Math.round(a * 0.35 + 236 * 0.65);
+    const m = (a) => Math.round(a * 0.22 + 255 * 0.78);
     v = `rgb(${m((n >> 16) & 255)},${m((n >> 8) & 255)},${m(n & 255)})`;
     ghostCache.set(hex, v);
   }
@@ -358,8 +378,8 @@ function draw() {
   for (let i = 0; i < G.n; i++) cellAt2(c, i, (i % G.w) * gcs, Math.floor(i / G.w) * gcs);
   if (G.hintCell >= 0) {
     const x = (G.hintCell % G.w) * gcs, y = Math.floor(G.hintCell / G.w) * gcs;
-    c.lineWidth = Math.max(2, gcs / 7); c.strokeStyle = '#E5533D';
-    c.strokeRect(x + c.lineWidth / 2, y + c.lineWidth / 2, gcs - c.lineWidth, gcs - c.lineWidth);
+    c.lineWidth = 3; c.strokeStyle = '#E5533D';
+    c.strokeRect(x + 1.5, y + 1.5, gcs - 3, gcs - 3);
   }
   if (showCursor) {
     c.lineWidth = 3; c.strokeStyle = '#fff'; c.strokeRect(cursor.x * gcs + 1.5, cursor.y * gcs + 1.5, gcs - 3, gcs - 3);
@@ -392,6 +412,8 @@ function renderDone() {
   dn.width = fc.width; dn.height = fc.height;
   dn.getContext('2d').drawImage(fc, 0, 0);
   dn.style.width = Math.min(fc.width, G.w * cell) + 'px';
+  $('#dn-sub').textContent = `${G.w} × ${G.h}칸 · ${G.art.pal.length}색`;
+  texNote();
   const f = $('#dn-facts'); f.textContent = '';
   const add = (dt, dd) => f.append(h('dt', {}, dt), h('dd', {}, dd));
   add('걸린 시간', fmtTimeKo(G.time || 0));

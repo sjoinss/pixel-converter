@@ -17,7 +17,25 @@ let addPicker;
 let setTool = () => {};
 
 export function init() {
-  setTool = segmented($('#tool-seg'), tool, (v) => { tool = v; info(toolName() + ' 도구를 골랐어요.'); });
+  const setToolA = segmented($('#tool-seg'), tool, (v) => pickTool(v));
+  // 모바일 하단 바: 도구 + 되돌리기/다시하기
+  const mt = $('#m-ed-tools');
+  const mtools = [['pen', '✎', '펜'], ['eraser', '⌫', '지우개'], ['picker', '◉', '스포이드'], ['fill', '▨', '채우기']].map(([v, ic, nm]) => {
+    const b = h('button', { type: 'button', class: 'btn btn-tool', 'data-v': v, 'aria-pressed': String(v === tool), style: { minWidth: '64px' } }, h('span', { 'aria-hidden': 'true' }, ic), nm);
+    b.addEventListener('click', () => pickTool(v));
+    mt.append(b); return b;
+  });
+  const mu = h('button', { type: 'button', class: 'btn', 'aria-label': '되돌리기', id: 'm-ed-undo' }, '↶');
+  const mr = h('button', { type: 'button', class: 'btn', 'aria-label': '다시하기', id: 'm-ed-redo' }, '↷');
+  mu.addEventListener('click', doUndo); mr.addEventListener('click', doRedo);
+  mt.append(mu, mr);
+  function pickTool(v) {
+    tool = v; setToolA(v);
+    mtools.forEach((b) => b.setAttribute('aria-pressed', String(b.dataset.v === v)));
+    info(toolName() + ' 도구를 골랐어요.');
+  }
+  setTool = pickTool;
+  $('#ed-target').addEventListener('input', () => { $('#ed-target-out').textContent = $('#ed-target').value + '색'; });
   $('#ed-undo').addEventListener('click', doUndo);
   $('#ed-redo').addEventListener('click', doRedo);
   $('#ed-zin').addEventListener('click', () => zoom(1));
@@ -34,7 +52,7 @@ export function init() {
     const a = S.art; if (!a) return;
     const n = compact(a).pal.length;
     const t = clamp(Math.round(+$('#ed-target').value || n), 1, 64);
-    if (t >= n) { toast(`지금 ${n}색이에요. 그보다 작은 수를 적어 주세요.`, 'warn'); return; }
+    if (t >= n) { toast(`지금 ${n}색이에요. 슬라이더를 그보다 작게 옮겨 주세요.`, 'warn'); return; }
     snapshot();
     S.art = reduceColors(a, t); changed();
     if (!S.art.pal.includes(selHex)) selHex = S.art.pal[0];
@@ -106,10 +124,11 @@ export function enter() {
     undo = []; redo = [];
     lastArtVer = S.artVer;
     selHex = a.pal[0];
-    const wrapW = $('#ed-wrap').clientWidth - 16 || 600;
-    cs = clamp(Math.floor(wrapW / a.w), 6, 40);
+    const fitK = Math.min(($('#ed-wrap').parentElement.clientWidth - 18) / a.w, (window.innerWidth <= 760 ? 282 : 542) / a.h);
+    cs = clamp(Math.floor(fitK), 6, 40);
     cursor = { x: 0, y: 0 };
     $('#ed-target').value = Math.max(1, compact(a).pal.length - 2);
+    $('#ed-target').max = Math.max(2, compact(a).pal.length);
   }
   render();
 }
@@ -204,7 +223,7 @@ function drawCell(x, y) {
   const a = S.art, c = cv.getContext('2d');
   c.fillStyle = a.pal[a.idx[y * a.w + x]];
   c.fillRect(x * cs, y * cs, cs, cs);
-  if (cs >= 8) { c.strokeStyle = 'rgba(29,36,51,.15)'; c.lineWidth = 1; c.strokeRect(x * cs + 0.5, y * cs + 0.5, cs - 1, cs - 1); }
+  if (cs >= 8) { c.strokeStyle = 'rgba(29,36,51,.3)'; c.lineWidth = 1; c.strokeRect(x * cs + 0.5, y * cs + 0.5, cs - 1, cs - 1); }
 }
 function draw() {
   const a = S.art, c = cv.getContext('2d');
@@ -213,7 +232,7 @@ function draw() {
     c.fillRect(x * cs, y * cs, cs, cs);
   }
   if (cs >= 8) {
-    c.strokeStyle = 'rgba(29,36,51,.15)'; c.lineWidth = 1; c.beginPath();
+    c.strokeStyle = 'rgba(29,36,51,.3)'; c.lineWidth = 1; c.beginPath();
     for (let x = 0; x <= a.w; x++) { c.moveTo(x * cs + 0.5, 0); c.lineTo(x * cs + 0.5, a.h * cs); }
     for (let y = 0; y <= a.h; y++) { c.moveTo(0, y * cs + 0.5); c.lineTo(a.w * cs, y * cs + 0.5); }
     c.stroke();
@@ -224,12 +243,18 @@ function draw() {
   }
 }
 function renderPal() {
-  const a = S.art, box = $('#ed-pal');
-  box.textContent = '';
+  const a = S.art, box = $('#ed-pal'), mbox = $('#m-ed-pal');
+  box.textContent = ''; mbox.textContent = '';
   a.pal.forEach((hx, i) => {
-    const b = h('button', { type: 'button', class: 'sw', style: { '--c': hx }, 'aria-pressed': String(hx === selHex), 'aria-label': `${colorName(hx)} ${hx}${hx === selHex ? ' (고름)' : ''}` });
-    b.addEventListener('click', () => { selHex = hx; if (tool === 'picker' || tool === 'eraser') { tool = 'pen'; setTool('pen'); } renderPal(); info(`${colorName(hx)} ${hx}을(를) 골랐어요.`); });
+    const on = hx === selHex, nm = colorName(hx);
+    const pick = () => { selHex = hx; if (tool === 'picker' || tool === 'eraser') setTool('pen'); renderPal(); info(`${i + 1}번 ${nm} ${hx}을(를) 골랐어요.`); };
+    const b = h('button', { type: 'button', class: 'col-btn', 'aria-pressed': String(on), 'aria-label': `${i + 1}번 ${nm} ${hx}` },
+      h('span', { class: 'chip', 'aria-hidden': 'true', style: { background: hx } }), nm);
+    b.addEventListener('click', pick);
     box.append(b);
+    const m = h('button', { type: 'button', class: 'm-sw', 'aria-pressed': String(on), 'aria-label': `${i + 1}번 ${nm} ${hx}`, style: { background: hx } });
+    m.addEventListener('click', pick);
+    mbox.append(m);
   });
 }
 function renderMeta() {
@@ -237,8 +262,14 @@ function renderMeta() {
   let n = 0;
   for (let i = 0; i < a.idx.length; i++) if (a.pal[a.idx[i]] !== r.pal[r.idx[i]]) n++;
   const colors = compact(a).pal.length;
-  $('#ed-count').textContent = `고친 칸 ${n}개 · 지금 ${colors}색 · ${a.w}×${a.h}칸`;
-  $('#ed-undo').disabled = !undo.length;
-  $('#ed-redo').disabled = !redo.length;
-  $('#ed-undo').textContent = `↶ 되돌리기 (${undo.length})`;
+  $('#ed-count').textContent = `${n}칸 고침`;
+  $('#ed-changed').textContent = `고친 칸 ${n}개 · 지금 ${colors}색 · ${a.w}×${a.h}칸 · 되돌리기 ${undo.length}번 가능`;
+  $('#ed-reset').disabled = n === 0;
+  for (const id of ['#ed-undo', '#m-ed-undo']) $(id).disabled = !undo.length;
+  for (const id of ['#ed-redo', '#m-ed-redo']) $(id).disabled = !redo.length;
+  const tg = $('#ed-target');
+  tg.max = Math.max(2, colors);
+  if (+tg.value > colors) tg.value = Math.max(1, colors - 1);
+  $('#ed-target-out').textContent = tg.value + '색';
+  $('#ed-reduce').disabled = colors <= 1;
 }

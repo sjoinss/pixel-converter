@@ -21,9 +21,7 @@ export function init(c) {
     el.checked = opts[key];
     el.addEventListener('change', () => { opts[key] = el.checked; persist(); draw(); });
   }
-  const sel = $('#pt-brand');
-  sel.value = opts.brand;
-  sel.addEventListener('change', () => { opts.brand = sel.value; persist(); build(); renderLegend(); toast(opts.brand === 'dmc' ? 'DMC 자수실 중 가장 가까운 색을 찾았어요.' : '제품 색 맞추기를 껐어요.'); });
+  segmented($('#pt-brand'), opts.brand, (v) => { opts.brand = v; persist(); build(); renderLegend(); renderInfo(); status(v === 'dmc' ? '✓ DMC 자수실 중 가장 가까운 색 번호를 찾았어요.' : '✓ 실제 재료 색 맞추기를 껐어요.'); });
   $('#pt-zin').addEventListener('click', () => { cs = clamp(cs + 4, 8, 48); draw(); });
   $('#pt-zout').addEventListener('click', () => { cs = clamp(cs - 4, 8, 48); draw(); });
   $('#pt-png').addEventListener('click', (e) => busy(e.currentTarget, exportPng));
@@ -31,6 +29,7 @@ export function init(c) {
   $('#pt-csv').addEventListener('click', exportCsv);
 }
 const persist = () => save('pixel.ui.pattern', opts);
+function status(t) { const el = $('#pt-status'); el.textContent = ''; requestAnimationFrame(() => { el.textContent = t; }); }
 
 function nearestDmc(hex) {
   const p = hexToRgb(hex);
@@ -58,8 +57,8 @@ export function enter() {
   if (lastVer !== S.artVer) {
     lastVer = S.artVer;
     build();
-    const wrapW = $('#pt-wrap').clientWidth - 16 || 600;
-    cs = clamp(Math.floor(wrapW / data.art.w), 8, 32);
+    const fitK = Math.min(($('#pt-wrap').parentElement.clientWidth - 18) / data.art.w, (window.innerWidth <= 760 ? 282 : 542) / data.art.h);
+    cs = clamp(Math.floor(fitK), 8, 32);
   }
   draw(); renderLegend(); renderInfo();
 }
@@ -86,24 +85,22 @@ function drawRegion(c, x0, y0, cols, rows, size, ox, oy, o = opts) {
       c.fillStyle = hex; c.fillRect(px, py, size, size);
       if (showNum) { c.fillStyle = textOn(hex); c.fillText(String(p + 1), px + size / 2, py + size / 2 + 0.5); }
     } else if (o.shape === 'bead') {
-      c.fillStyle = hex; c.beginPath(); c.arc(px + size / 2, py + size / 2, size * 0.45, 0, Math.PI * 2); c.fill();
-      c.strokeStyle = mix(hex, 70, '#000000'); c.lineWidth = Math.max(1, size / 16); c.stroke();
-      if (showNum) { c.fillStyle = textOn(hex); c.fillText(String(p + 1), px + size / 2, py + size / 2 + 0.5); }
-      else { c.fillStyle = '#FAF8F1'; c.beginPath(); c.arc(px + size / 2, py + size / 2, size * 0.14, 0, Math.PI * 2); c.fill(); }
+      if (o.grid) { c.fillStyle = '#F0EDE0'; c.fillRect(px, py, size, size); }
+      const cx = px + size / 2, cy = py + size / 2, R = size * 0.707 * 0.63;
+      c.fillStyle = hex; c.beginPath(); c.arc(cx, cy, R, 0, Math.PI * 2); c.fill();
+      if (showNum) { c.fillStyle = textOn(hex); c.fillText(String(p + 1), cx, cy + 0.5); }
+      else { c.fillStyle = '#F0EDE0'; c.beginPath(); c.arc(cx, cy, size * 0.707 * 0.15, 0, Math.PI * 2); c.fill(); }
     } else {
-      c.fillStyle = mix(hex, 22, '#FFFFFF'); c.fillRect(px, py, size, size);
-      c.strokeStyle = hex; c.lineWidth = Math.max(1.5, size * 0.16); c.lineCap = 'round';
-      const m = size * 0.22;
-      c.beginPath(); c.moveTo(px + m, py + m); c.lineTo(px + size - m, py + size - m); c.moveTo(px + size - m, py + m); c.lineTo(px + m, py + size - m); c.stroke();
-      if (showNum && size >= 18) {
-        c.fillStyle = '#FFFFFF'; c.globalAlpha = 0.85; c.fillRect(px + size * 0.28, py + size * 0.28, size * 0.44, size * 0.44); c.globalAlpha = 1;
-        c.fillStyle = '#1D2433'; c.fillText(String(p + 1), px + size / 2, py + size / 2 + 0.5);
-      }
+      c.fillStyle = mix(hex, 28, '#FFFFFF'); c.fillRect(px, py, size, size);
+      c.fillStyle = mix(hex, 70, '#000000');
+      c.font = `700 ${Math.max(7, Math.floor(size * 0.62))}px system-ui, sans-serif`;
+      c.fillText('✕', px + size / 2, py + size / 2 + 0.5);
+      c.font = `700 ${font}px system-ui, sans-serif`;
     }
   }
   const W = Math.min(cols, art.w - x0) * size, H = Math.min(rows, art.h - y0) * size;
   if (o.grid && size >= 6) {
-    c.strokeStyle = 'rgba(29,36,51,.28)'; c.lineWidth = 1; c.beginPath();
+    c.strokeStyle = o.shape === 'bead' ? 'rgba(29,36,51,.12)' : 'rgba(29,36,51,.35)'; c.lineWidth = 1; c.beginPath();
     for (let x = 0; x * size <= W; x++) { c.moveTo(x * size + 0.5, 0); c.lineTo(x * size + 0.5, H); }
     for (let y = 0; y * size <= H; y++) { c.moveTo(0, y * size + 0.5); c.lineTo(W, y * size + 0.5); }
     c.stroke();
@@ -131,23 +128,20 @@ function renderLegend() {
   const t = $('#pt-legend');
   t.textContent = '';
   const brand = opts.brand === 'dmc';
-  t.append(h('caption', { class: 'sr-only' }, '도안 색 목록: 번호, 색, 이름, 필요한 개수'));
+  t.append(h('caption', { class: 'sr-only' }, '도안 색 목록: 번호, 색 이름, 필요한 개수' + (brand ? ', DMC 번호' : '')));
   t.append(h('thead', {}, h('tr', {},
-    h('th', { scope: 'col', class: 'num' }, '번호'), h('th', { scope: 'col' }, '색'), h('th', { scope: 'col' }, '이름'),
-    brand ? h('th', { scope: 'col' }, 'DMC') : null, h('th', { scope: 'col', class: 'num' }, '개수'))));
+    h('th', { scope: 'col' }, '번호'), h('th', { scope: 'col' }, '색'), h('th', { scope: 'col', class: 'r' }, '개수'),
+    h('th', { scope: 'col', class: 'r' }, brand ? 'DMC' : '코드'))));
   const tb = h('tbody');
-  let total = 0;
   for (const L of data.legend) {
-    total += L.count;
     tb.append(h('tr', {},
-      h('td', { class: 'num' }, String(L.no)),
-      h('td', {}, h('span', { class: 'chip', style: { background: L.hex }, 'aria-hidden': 'true' }), ' ', h('span', { class: 'sr-only' }, L.hex)),
-      h('td', {}, L.name),
-      brand ? h('td', {}, h('span', { class: 'chip', style: { background: L.brand.hex }, 'aria-hidden': 'true' }), ` ${L.brand.code}`) : null,
-      h('td', { class: 'num' }, L.count.toLocaleString('ko-KR'))));
+      h('td', { class: 'n' }, String(L.no)),
+      h('td', {}, h('span', { class: 'chip', style: { background: L.hex }, 'aria-hidden': 'true' }), L.name),
+      h('td', { class: 'r' }, L.count.toLocaleString('ko-KR')),
+      h('td', { class: 'r code' }, brand ? L.brand.code : '—')));
   }
   t.append(tb);
-  t.append(h('tfoot', {}, h('tr', {}, h('td', { colspan: brand ? 4 : 3 }, `합계 (${data.legend.length}색)`), h('td', { class: 'num' }, total.toLocaleString('ko-KR')))));
+  $('#pt-total').textContent = `합계 ${data.art.idx.length.toLocaleString('ko-KR')}칸 · ${data.legend.length}색`;
 }
 
 function infoText() {
@@ -161,7 +155,13 @@ function infoText() {
 }
 function renderInfo() {
   const t = infoText();
-  $('#pt-info').textContent = `${data.art.w}×${data.art.h}칸 · ${data.art.pal.length}색 · ${t.beads} ${t.cloth}`;
+  const { art } = data;
+  $('#pt-sub').textContent = `${art.w} × ${art.h}칸 · ${art.pal.length}색`;
+  $('#pt-help').textContent = `가로 ${art.w}칸 × 세로 ${art.h}칸. 번호는 오른쪽 색 목록의 번호예요.`;
+  $('#pt-info').textContent = `${t.beads} ${t.cloth}`;
+  $('#pt-brand-help').textContent = opts.brand === 'dmc'
+    ? '각 색과 가장 가까운 DMC 자수실 번호를 색 목록에 붙였어요. 화면 색과 실제 실 색은 조금 다를 수 있어요.'
+    : '재료를 고르면 가장 가까운 제품 색 번호를 색 목록에 붙여 줘요.';
 }
 
 // ---------------- 내보내기 ----------------
@@ -202,7 +202,7 @@ async function exportPng() {
   c.drawImage(leg, 0, art.h * size + 40);
   const name = fileBase() + '.png';
   download(await canvasBlob(out), name);
-  toast(`도안 PNG를 저장했어요 · ${name}`);
+  status(`✓ 도안 PNG를 저장했어요 · ${name}`);
 }
 
 async function exportPdf() {
@@ -253,7 +253,7 @@ async function exportPdf() {
   const blob = await canvasesToPdf(pages);
   const name = fileBase() + '.pdf';
   download(blob, name);
-  toast(`인쇄용 PDF를 저장했어요 · ${name} (${pages.length}쪽)`);
+  status(`✓ 인쇄용 PDF를 저장했어요 · ${name} (${pages.length}쪽)`);
 }
 
 function exportCsv() {
@@ -264,6 +264,6 @@ function exportCsv() {
   lines.push([esc('합계'), '', '', ...(brand ? ['', ''] : []), data.art.idx.length].join(','));
   const name = fileBase() + '.csv';
   download(new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' }), name);
-  toast(`색별 개수 CSV를 저장했어요 · ${name}`);
+  status(`✓ 색별 개수 CSV를 저장했어요 · ${name}`);
 }
 void dist2;

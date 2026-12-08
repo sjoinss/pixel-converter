@@ -1,13 +1,21 @@
-// 픽셀 변환기 — 화면 흐름 / ① 올리기·자르기 / ② 변환·이펙트·저장
-import { $, $$, h, clamp, toast, segmented, tabs, download, canvasBlob, safeName, busy, nextFrame, makeCanvas, reducedMotion, load, save } from './util.js';
+// 픽셀 변환기 — 화면 흐름 / ① 올리기·자르기 / ② 변환·이펙트·저장 (목업 Main/Flow 구조)
+import { $, $$, h, clamp, toast, segmented, download, canvasBlob, safeName, busy, nextFrame, makeCanvas, reducedMotion, load, save } from './util.js';
 import { S, on, emit, saveFx, DEFAULT_CONV, ensureArt } from './state.js';
-import { loadImageFile, sampleImage, rotate, cropRect, rowsFor, cropPreview, convert, artToCanvas, cloneArt, LoadError, RATIOS } from './engine.js';
+import { loadImageFile, sampleImage, rotate, cropRect, rowsFor, cropPreview, convert, artToCanvas, cloneArt, LoadError } from './engine.js';
 import { ColorListEditor, PaletteStore, DEFAULT_PALETTES, FX_PALETTES } from './colorui.js';
-import { FX, FX_BY, MAX_ON, XR_NAMES, YR_NAMES, usesY, drawFx, fxGrid, FPS, anyOn, onKeys } from './effects.js';
+import { FX, FX_BY, MAX_ON, XR_NAMES, YR_NAMES, usesY, drawFx, fxGrid, FPS, anyOn, onKeys, SHAPES } from './effects.js';
 import { GifWriter, PaletteMapper } from './gif.js';
 import * as Editor from './editor.js';
 import * as Pattern from './pattern.js';
 import * as Game from './game.js';
+
+const HEAD_NOTES = {
+  1: '1단계 · 자를 부분과 칸 수를 정해요',
+  2: '이미지는 올라가지 않고, 이 기기 안에서만 변환돼요.',
+  3: '3단계 · 칸 하나하나 손으로 고쳐요',
+  4: '4단계 · 번호 도안으로 만들어요',
+  5: '5단계 · 변환한 그림으로 게임을 해요',
+};
 
 // ================= 단계 이동 =================
 const stepBtns = $$('.steps button');
@@ -25,6 +33,7 @@ function refreshNav() {
     const t = b.querySelector('.t').textContent;
     b.setAttribute('aria-label', `${n}단계 ${t}${n === S.step ? ' (지금 단계)' : ''}${b.disabled ? ' (아직 갈 수 없어요)' : ''}`);
   });
+  $('#head-note').textContent = S.step === 1 && !S.src ? HEAD_NOTES[2] : HEAD_NOTES[S.step];
 }
 export function go(n, opts = {}) {
   n = +n;
@@ -36,6 +45,7 @@ export function go(n, opts = {}) {
   S.step = n;
   $$('.screen').forEach((s) => { s.hidden = s.id !== 's' + n; });
   refreshNav();
+  if (n === 1 && S.src) drawCrop();
   if (n === 2) enter2();
   if (n !== 2) stopFx();
   if (n >= 3) ensureArt(cloneArt);
@@ -56,28 +66,44 @@ document.addEventListener('click', (e) => {
 on('go', (d) => go(d.step, d));
 on('art-reset', ({ hadEdits }) => { if (hadEdits) toast('변환 설정이 바뀌어서 칸 고치기를 새 그림으로 다시 시작해요.', 'warn'); });
 
-// ================= 칸 수 조절 (①, ② 공용) =================
+// ================= 가로 칸 수 (①, ② 공용) =================
 const PRESETS = [16, 32, 48, 64, 128, 256];
 const colsFromV = (v) => Math.round(8 * Math.pow(32, v / 100));
 const vFromCols = (c) => clamp((100 * Math.log(c / 8)) / Math.log(32), 0, 100);
 const colsUIs = [];
 function makeColsField(container, idp) {
-  const out = h('output', { for: idp + 'r' });
-  const range = h('input', { type: 'range', id: idp + 'r', min: '0', max: '100', step: '0.1', 'aria-describedby': idp + 'h' });
-  const presets = h('div', { class: 'presets', role: 'group', 'aria-label': '칸 수 빠르게 고르기' },
-    PRESETS.map((p) => h('button', { type: 'button', class: 'btn btn-sm', 'data-c': p, 'aria-pressed': 'false' }, String(p))));
-  const help = h('p', { class: 'help', id: idp + 'h' });
-  container.append(h('label', { class: 'lbl', for: idp + 'r' }, '칸 수(가로)', out), range, presets, help);
+  const num = h('input', { type: 'number', id: idp + 'n', min: '8', max: '256', step: '1', class: 'num-in' });
+  const dec = h('button', { type: 'button', class: 'btn icon-btn', 'aria-label': '1칸 줄이기' }, '−');
+  const inc = h('button', { type: 'button', class: 'btn icon-btn', 'aria-label': '1칸 늘리기' }, '+');
+  const range = h('input', { type: 'range', min: '0', max: '100', step: '0.5', 'aria-label': '가로 칸 수 슬라이더' });
+  const presets = h('div', { class: 'opts-3', role: 'group', 'aria-labelledby': idp + 'p', style: { gap: '8px' } },
+    PRESETS.map((p) => h('button', { type: 'button', class: 'btn', 'data-c': p, 'aria-pressed': 'false' }, String(p))));
+  const info = h('p', { class: 'help ink' });
+  const capNote = h('p', { class: 'help' });
+  container.append(
+    h('div', { class: 'res-head' }, h('label', { for: idp + 'n', class: 'lbl' }, '가로 칸 수'), h('div', { class: 'stepper' }, dec, num, inc)),
+    h('div', {}, range, h('div', { class: 'range-ends', 'aria-hidden': 'true' }, h('span', {}, '굵은 도트 · 8'), h('span', {}, '아주 섬세하게 · 256'))),
+    h('div', {}, h('div', { class: 'small-lbl', id: idp + 'p', style: { margin: '4px 0 8px' } }, '빠른 선택 (가로 칸 수)'), presets),
+    info,
+    h('p', { class: 'help' }, '숫자를 직접 입력하거나 ± 버튼으로 1칸씩 바꿀 수 있어요. 슬라이더는 작은 값에서 더 촘촘하게 움직여요.'),
+    capNote);
   const update = () => {
     const c = S.conv.cols;
     range.value = vFromCols(c);
     range.setAttribute('aria-valuetext', `가로 ${c}칸`);
+    num.value = c;
+    dec.disabled = c <= 8; inc.disabled = c >= 256;
     const rows = rowsFor(c, S.crop.ratio);
-    out.textContent = `${c} × ${rows}칸`;
+    let cellPx = '';
+    if (S.src && S.rotated) { const rc = cropRect(S.rotated.width, S.rotated.height, S.crop); cellPx = ` · 1칸 = 원본 약 ${Math.max(1, Math.round((rc.w / S.src.canvas.width) * S.src.origW / c))}px`; }
+    info.textContent = `세로 ${rows}칸 · 총 ${(c * rows).toLocaleString('ko-KR')}칸${cellPx}`;
     $$('button', presets).forEach((b) => b.setAttribute('aria-pressed', String(+b.dataset.c === c)));
-    help.textContent = c >= 128 ? '칸이 많으면 원본과 거의 비슷해 보여요. 도안·게임은 칸이 적을수록 쉬워요.' : '8~256칸. 칸이 적을수록 더 픽셀다워져요.';
+    capNote.textContent = c >= 128 ? '칸이 많으면 원본과 거의 비슷해 보여요. 도안·게임은 칸이 적을수록 쉬워요.' : '';
   };
   range.addEventListener('input', () => setCols(colsFromV(+range.value)));
+  num.addEventListener('change', () => setCols(Math.round(+num.value || S.conv.cols)));
+  dec.addEventListener('click', () => setCols(S.conv.cols - 1));
+  inc.addEventListener('click', () => setCols(S.conv.cols + 1));
   presets.addEventListener('click', (e) => { const b = e.target.closest('[data-c]'); if (b) setCols(+b.dataset.c); });
   colsUIs.push(update);
   update();
@@ -85,6 +111,7 @@ function makeColsField(container, idp) {
 function setCols(c) {
   S.conv.cols = clamp(c, 8, 256);
   colsUIs.forEach((u) => u());
+  if (S.step === 1 && S.src) drawCrop();
   scheduleConvert();
 }
 makeColsField($('#cols-field-1'), 'c1');
@@ -94,8 +121,9 @@ makeColsField($('#cols-field-2'), 'c2');
 const fileInput = $('#file');
 const drop = $('#drop');
 function show1(which) {
-  ['empty', 'loading', 'error', 'crop'].forEach((k) => { $('#s1-' + k).hidden = k !== which; });
-  $('#s1-actions').hidden = which !== 'crop';
+  $('#s1-state').hidden = which === 'crop';
+  $('#s1-crop').hidden = which !== 'crop';
+  ['empty', 'loading', 'error'].forEach((k) => { $('#s1-' + k).hidden = k !== which; });
 }
 drop.addEventListener('click', () => fileInput.click());
 drop.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInput.click(); } });
@@ -107,18 +135,19 @@ drop.addEventListener('drop', (e) => {
   if (files.length > 1) toast('한 번에 한 장만 쓸 수 있어요. 첫 번째 파일을 열게요.', 'warn');
   if (files[0]) openFile(files[0]);
 });
-// 화면 어디에 놓아도 받기 (① 단계일 때)
 window.addEventListener('dragover', (e) => e.preventDefault());
 window.addEventListener('drop', (e) => {
   e.preventDefault();
-  if (S.step === 1 && e.target !== drop && !drop.contains(e.target) && e.dataTransfer?.files?.[0]) openFile(e.dataTransfer.files[0]);
+  if (S.step === 1 && !drop.contains(e.target) && e.dataTransfer?.files?.[0]) openFile(e.dataTransfer.files[0]);
 });
 fileInput.addEventListener('change', () => { if (fileInput.files[0]) openFile(fileInput.files[0]); fileInput.value = ''; });
 $('#retry-btn').addEventListener('click', () => { show1('empty'); fileInput.click(); });
 $('#change-file').addEventListener('click', () => fileInput.click());
-$('#sample-btn').addEventListener('click', () => setSource({ ...sampleImage(), name: '샘플' }));
+$('#m-change').addEventListener('click', () => fileInput.click());
+$('#sample-btn').addEventListener('click', () => setSource({ ...sampleImage(), name: '샘플.png' }));
 
 async function openFile(file) {
+  if (S.step !== 1) go(1, { noFocus: true });
   show1('loading');
   $('#loading-msg').textContent = `「${file.name}」을(를) 읽는 중이에요…`;
   await nextFrame();
@@ -137,20 +166,20 @@ function setSource(src) {
   S.crop = { ...S.crop, rot: 0, cx: 0.5, cy: 0.5, zoom: 1 };
   S.rotated = src.canvas;
   show1('crop');
+  $('#file-meta').textContent = `${src.name} · ${src.origW}×${src.origH}`;
   refreshNav();
   drawCrop();
   scheduleConvert();
   $('#crop-cv').focus();
 }
 
-// 자르기 캔버스
 const cropCv = $('#crop-cv');
-let cropView = null; // { k, rect }
+let cropView = null;
 function drawCrop() {
-  if (!S.rotated) return;
+  if (!S.rotated || $('#s1-crop').hidden) return;
   const R = S.rotated;
   const wrapW = cropCv.parentElement.clientWidth - 16 || 600;
-  const maxH = window.innerHeight * 0.62;
+  const maxH = Math.max(240, window.innerHeight * 0.62);
   const k = Math.min(wrapW / R.width, maxH / R.height, 1.5);
   const dpr = window.devicePixelRatio || 1;
   cropCv.width = Math.round(R.width * k * dpr);
@@ -161,20 +190,19 @@ function drawCrop() {
   const K = k * dpr;
   c.drawImage(R, 0, 0, cropCv.width, cropCv.height);
   const rc = cropRect(R.width, R.height, S.crop);
-  c.fillStyle = 'rgba(29,36,51,.55)';
-  c.beginPath();
-  c.rect(0, 0, cropCv.width, cropCv.height);
-  c.rect(rc.x * K, rc.y * K, rc.w * K, rc.h * K);
-  c.fill('evenodd');
-  c.strokeStyle = '#fff'; c.lineWidth = 3 * dpr;
-  c.strokeRect(rc.x * K, rc.y * K, rc.w * K, rc.h * K);
-  c.setLineDash([6 * dpr, 6 * dpr]); c.strokeStyle = '#1D2433'; c.lineWidth = 1.5 * dpr;
-  c.strokeRect(rc.x * K, rc.y * K, rc.w * K, rc.h * K);
-  c.setLineDash([]);
-  cropView = { k, rc };
-  $('#crop-info').textContent = `비율 ${S.crop.ratio} · 크기 ${Math.round(S.crop.zoom * 100)}% · ${S.crop.rot}° 돌림 · 원본 ${S.src.origW}×${S.src.origH}px`;
+  const x = rc.x * K, y = rc.y * K, w = rc.w * K, hh = rc.h * K;
+  c.fillStyle = 'rgba(0,0,0,0.55)';
+  c.beginPath(); c.rect(0, 0, cropCv.width, cropCv.height); c.rect(x, y, w, hh); c.fill('evenodd');
+  c.strokeStyle = 'rgba(255,255,255,0.7)'; c.lineWidth = dpr; c.beginPath();
+  for (const f of [1 / 3, 2 / 3]) { c.moveTo(x + w * f, y); c.lineTo(x + w * f, y + hh); c.moveTo(x, y + hh * f); c.lineTo(x + w, y + hh * f); }
+  c.stroke();
+  c.strokeStyle = '#FFFFFF'; c.lineWidth = 2 * dpr; c.strokeRect(x, y, w, hh);
+  cropView = { k };
+  const rows = rowsFor(S.conv.cols, S.crop.ratio);
+  $('#crop-info').textContent = `사각형을 끌어서(또는 눌러서 방향키로) 옮겨요. 비율 ${S.crop.ratio} · 크기 ${Math.round(S.crop.zoom * 100)}% · ${S.crop.rot}° 돌림 → 가로 ${S.conv.cols} × 세로 ${rows}칸`;
   $('#zoom').value = Math.round(S.crop.zoom * 100);
   $('#zoom-out').textContent = Math.round(S.crop.zoom * 100) + '%';
+  colsUIs.forEach((u) => u());
 }
 let dragStart = null;
 cropCv.addEventListener('pointerdown', (e) => {
@@ -205,14 +233,16 @@ function clampCenter() {
 function moveCrop(cx, cy) { S.crop.cx = cx; S.crop.cy = cy; clampCenter(); drawCrop(); scheduleConvert(); }
 function setZoom(z) { S.crop.zoom = clamp(z, 0.2, 1); clampCenter(); drawCrop(); scheduleConvert(); }
 $('#zoom').addEventListener('input', (e) => setZoom(+e.target.value / 100));
-segmented($('#ratio-seg'), S.crop.ratio, (v) => { S.crop.ratio = v; clampCenter(); drawCrop(); colsUIs.forEach((u) => u()); scheduleConvert(); });
-$('#rotate-btn').addEventListener('click', () => {
-  S.crop.rot = (S.crop.rot + 90) % 360;
+segmented($('#ratio-seg'), S.crop.ratio, (v) => { S.crop.ratio = v; clampCenter(); drawCrop(); scheduleConvert(); });
+const rotBy = (d) => {
+  S.crop.rot = (S.crop.rot + d + 360) % 360;
   S.rotated = rotate(S.src.canvas, S.crop.rot);
   S.crop.cx = 0.5; S.crop.cy = 0.5;
   drawCrop(); scheduleConvert();
-  toast(`${S.crop.rot}° 돌렸어요.`);
-});
+  toast(`${d < 0 ? '왼쪽' : '오른쪽'}으로 돌렸어요 (${S.crop.rot}°).`);
+};
+$('#rot-l').addEventListener('click', () => rotBy(-90));
+$('#rot-r').addEventListener('click', () => rotBy(90));
 window.addEventListener('resize', () => { if (S.step === 1 && S.src) drawCrop(); });
 
 // ================= ② 변환 =================
@@ -245,64 +275,95 @@ const pvRes = $('#pv-res'), pvFx = $('#pv-fx'), pvOver = $('#pv-orig-over'), pvS
 function renderPreview() {
   const r = S.result;
   if (!r) return;
-  const scale = Math.max(1, Math.floor(1024 / r.w));
-  const cv = artToCanvas(r, 1);
   pvRes.width = r.w; pvRes.height = r.h;
-  pvRes.getContext('2d').drawImage(cv, 0, 0);
-  const ar = r.w / r.h;
-  $('#pv').style.setProperty('--ar', ar);
+  pvRes.getContext('2d').drawImage(artToCanvas(r, 1), 0, 0);
+  $('#pv').style.setProperty('--ar', r.w / r.h);
   for (const c of [pvOver, pvSide]) {
     c.width = origPreview.width; c.height = origPreview.height;
     c.getContext('2d').drawImage(origPreview, 0, 0);
   }
   $('#pv-info').textContent = `${r.w} × ${r.h}칸 · ${r.pal.length}색`;
-  pvRes.setAttribute('aria-label', `변환 결과: 가로 ${r.w}칸, 세로 ${r.h}칸, ${r.pal.length}색${anyOn(S.fx) ? ', 이펙트 켜짐' : ''}`);
-  $('#png-size').textContent = `저장 크기: ${r.w * pngScale} × ${r.h * pngScale}px`;
-  updateGifInfo();
+  $('#orig-meta').textContent = `${S.src.name} · ${S.src.origW}×${S.src.origH}`;
+  pvRes.setAttribute('aria-label', `픽셀로 변환한 결과 미리보기: 가로 ${r.w}칸, 세로 ${r.h}칸, ${r.pal.length}색${anyOn(S.fx) ? ', 이펙트 켜짐' : ''}`);
   setupFxCanvas();
-  void scale;
+  updateSaveUI();
 }
 
-// 비교 보기
-let cmpMode = load('pixel.ui.compare', 'result');
+// 보기 방식
+let cmpMode = load('pixel.ui.compare', 'side');
+if (!['side', 'slider'].includes(cmpMode)) cmpMode = 'side';
+let showOrigM = false;
 segmented($('#cmp-seg'), cmpMode, (v) => { cmpMode = v; save('pixel.ui.compare', v); applyCmp(); });
 function applyCmp() {
-  const pv = $('#pv');
-  pv.className = 'pv mode-' + cmpMode;
-  $('#res-cap').textContent = cmpMode === 'slider' ? '왼쪽 원본 · 오른쪽 결과 (손잡이를 끌어 보세요)' : '결과';
+  $('#pv').className = 'pv mode-' + cmpMode + (showOrigM ? ' show-orig' : '');
+  $('#res-title').textContent = cmpMode === 'slider' ? '원본 ↔ 픽셀 결과' : '픽셀 결과';
 }
+$('#m-cmp').addEventListener('click', (e) => {
+  showOrigM = !showOrigM;
+  e.currentTarget.setAttribute('aria-pressed', String(showOrigM));
+  e.currentTarget.textContent = showOrigM ? '결과 보기' : '원본 보기';
+  applyCmp();
+});
+$('#m-cmp2')?.addEventListener('click', () => $('#m-cmp').click());
 $('#cmp-range').addEventListener('input', (e) => {
-  $('#pv-frame').style.setProperty('--cmp', e.target.value + '%');
-  e.target.setAttribute('aria-valuetext', `원본 ${e.target.value}%, 결과 ${100 - e.target.value}%`);
+  const v = e.target.value;
+  e.target.closest('.pv-outer').style.setProperty('--cmp', v + '%');
+  $('#cmp-help').textContent = `가운데 동그라미를 좌우로 끌어 비교해요 · ${v}%`;
 });
 applyCmp();
 
-// 방식 / 색 / 밝기 등
+// 설정 탭 (데스크톱 / 모바일 탭 줄 공용, 패널 하나)
+const tabBtns = [...$$('#s2-tabs [role=tab]'), ...$$('#s2-mtabs [role=tab]')];
+let curTab = load('pixel.ui.tab2', 'size');
+if (!['size', 'color', 'fx'].includes(curTab)) curTab = 'size';
+function selectTab(v, focusEl) {
+  curTab = v; save('pixel.ui.tab2', v);
+  tabBtns.forEach((t) => { const onT = t.dataset.v === v; t.setAttribute('aria-selected', String(onT)); t.tabIndex = onT ? 0 : -1; });
+  ['size', 'color', 'fx'].forEach((k) => { $('#p-' + k).hidden = k !== v; });
+  $('#settings-panel').setAttribute('aria-labelledby', 'tab-' + v);
+  if (focusEl) focusEl.focus();
+}
+for (const list of [$('#s2-tabs'), $('#s2-mtabs')]) {
+  const ts = $$('[role=tab]', list);
+  ts.forEach((t, i) => {
+    t.addEventListener('click', () => selectTab(t.dataset.v));
+    t.addEventListener('keydown', (e) => {
+      let j = null;
+      if (e.key === 'ArrowRight') j = (i + 1) % ts.length;
+      if (e.key === 'ArrowLeft') j = (i - 1 + ts.length) % ts.length;
+      if (j != null) { e.preventDefault(); selectTab(ts[j].dataset.v, ts[j]); }
+    });
+  });
+}
+selectTab(curTab);
+
+// 색상
 const gradStore = new PaletteStore('pixel.palettes.main', DEFAULT_PALETTES);
 const gradEditor = ColorListEditor({
-  title: '그라데이션 색 (어두운 → 밝은)', min: 1, max: 10, colors: S.conv.grad, store: gradStore,
-  note: '밝기에 따라 왼쪽 색부터 차례로 칠해요. 1색이면 종이 흰색이 자동으로 붙어요.',
+  title: '색상 팔레트', itemWord: '색상', min: 1, max: 10, colors: S.conv.grad, store: gradStore, storeTitle: '추천 팔레트',
+  tone: true, autoSort: 'pixel.ui.autosort',
+  countHelp: (n) => (n === 1 ? '1색이면 종이 흰색이 자동으로 붙어서 2톤이 돼요.' : `${n}색으로 어두운 곳부터 밝은 곳까지 차례로 칠해요. 1~10개까지 고를 수 있어요.`),
   onChange: (c) => { S.conv.grad = c; scheduleConvert(); },
 });
 $('#grad-wrap').append(gradEditor.el);
 const setMode = segmented($('#mode-seg'), S.conv.mode, (v) => { S.conv.mode = v; syncConvUI(); scheduleConvert(); });
 const setDither = segmented($('#dither-seg'), S.conv.dither, (v) => { S.conv.dither = v; scheduleConvert(); });
-function bindRange(id, key, fmt = (v) => v) {
+const setNcol = segmented($('#ncol-seg'), S.conv.colors, (v) => { S.conv.colors = +v; scheduleConvert(); });
+function bindRange(id, key, fmtFn = (v) => v) {
   const el = $('#' + id), out = $('#' + id + '-out');
-  const sync = () => { el.value = S.conv[key]; out.textContent = fmt(S.conv[key]); el.setAttribute('aria-valuetext', String(fmt(S.conv[key]))); };
+  const sync = () => { el.value = S.conv[key]; out.textContent = fmtFn(S.conv[key]); el.setAttribute('aria-valuetext', String(fmtFn(S.conv[key]))); };
   el.addEventListener('input', () => { S.conv[key] = +el.value; sync(); scheduleConvert(); });
   sync();
   return sync;
 }
-const syncs = [
-  bindRange('ncol', 'colors', (v) => v + '색'),
-  bindRange('bright', 'bright', (v) => (v > 0 ? '+' : '') + v),
-  bindRange('contrast', 'contrast', (v) => (v > 0 ? '+' : '') + v),
-];
+const sign = (v) => (v > 0 ? '+' + v : String(v));
+const syncs = [bindRange('bright', 'bright', sign), bindRange('contrast', 'contrast', sign)];
 function syncConvUI() {
-  $('#grad-wrap').hidden = S.conv.mode !== 'gray';
-  $('#ncol-wrap').hidden = S.conv.mode !== 'color';
-  setMode(S.conv.mode); setDither(S.conv.dither);
+  const gray = S.conv.mode === 'gray';
+  $('#grad-wrap').hidden = !gray;
+  $('#ncol-wrap').hidden = gray;
+  $('#mode-help').textContent = gray ? '밝기에 따라 고른 색을 어두운 곳부터 차례로 칠해요 (그라데이션 맵).' : '원본 색을 고른 개수만큼 줄여서 표현해요.';
+  setMode(S.conv.mode); setDither(S.conv.dither); setNcol(S.conv.colors);
   syncs.forEach((f) => f());
   colsUIs.forEach((u) => u());
 }
@@ -314,9 +375,6 @@ $('#conv-reset').addEventListener('click', () => {
 });
 syncConvUI();
 
-const s2tabs = tabs($('#s2-tabs'), (v) => save('pixel.ui.tab2', v));
-s2tabs.select(load('pixel.ui.tab2', 'conv'));
-
 function enter2() {
   if (!S.result) runConvert();
   renderPreview();
@@ -325,137 +383,202 @@ function enter2() {
 }
 
 // ================= 이펙트 =================
-const fxStores = {};
-let fxSel = 'snow';
 const fxTabsEl = $('#fx-tabs'), fxPanels = $('#fx-panels');
-const fxSwitches = {};
+const fxUI = {};
+let fxSel = load('pixel.ui.fxtab', 'snow');
+if (!FX_BY[fxSel]) fxSel = 'snow';
+
+function fxIcon(f) {
+  const shape = SHAPES[f.shapes[0]];
+  const px = Math.max(3, Math.floor(20 / Math.max(shape.w, shape.h)));
+  const cv = makeCanvas(shape.w * px, shape.h * px);
+  const c = cv.getContext('2d');
+  c.fillStyle = f.colors[0];
+  for (const [x, y] of shape.cells) c.fillRect(x * px, y * px, px, px);
+  return cv;
+}
+
 FX.forEach((f) => {
-  fxStores[f.key] = new PaletteStore('pixel.palettes.fx.' + f.key, FX_PALETTES[f.key]);
-  const tab = h('button', { role: 'tab', id: 'fxt-' + f.key, 'aria-controls': 'fxp-' + f.key, 'data-v': f.key }, f.name, h('span', { class: 'tab-dot', 'aria-hidden': 'true' }));
-  fxTabsEl.append(tab);
   const st = S.fx[f.key];
-  const panel = h('div', { role: 'tabpanel', id: 'fxp-' + f.key, 'aria-labelledby': 'fxt-' + f.key, hidden: true });
-  const sw = h('button', { type: 'button', role: 'switch', class: 'switch', 'aria-checked': String(st.on), 'aria-describedby': 'fxmax-' + f.key },
-    h('span', { class: 'track', 'aria-hidden': 'true' }), h('span', {}, `${f.name} 켜기`));
-  const maxMsg = h('p', { class: 'help', id: 'fxmax-' + f.key });
-  fxSwitches[f.key] = { sw, maxMsg, tab };
+  const dot = h('span', { class: 'fx-on-dot', 'aria-hidden': 'true' }, '켜짐');
+  const tab = h('button', { type: 'button', role: 'tab', class: 'fx-tab', id: 'fxt-' + f.key, 'aria-controls': 'fxp-' + f.key, 'data-v': f.key },
+    h('span', { class: 'fx-ico', 'aria-hidden': 'true' }, fxIcon(f)), f.name, dot);
+  fxTabsEl.append(tab);
+
+  const panel = h('div', { role: 'tabpanel', id: 'fxp-' + f.key, 'aria-labelledby': 'fxt-' + f.key, tabindex: '0', hidden: true });
+  const swTxt = h('span', { class: 'sw-txt', 'aria-hidden': 'true' });
+  const sw = h('button', { type: 'button', role: 'switch', class: 'switch', 'aria-checked': String(st.on), 'aria-labelledby': 'fxn-' + f.key, 'aria-describedby': 'fxc-' + f.key });
+  const countHelp = h('p', { class: 'help', id: 'fxc-' + f.key });
+  const offNote = h('p', { class: 'note-box' }, '꺼져 있어서 미리보기에는 안 보여요. 아래 설정은 미리 바꿔 둘 수 있어요.');
   sw.addEventListener('click', () => {
     if (!st.on && onKeys(S.fx).length >= MAX_ON) return;
-    st.on = !st.on; saveFx(); syncFxUI(); startFx();
-    toast(`${f.name} 이펙트를 ${st.on ? '켰어요' : '껐어요'}.`);
+    st.on = !st.on; saveFx(); syncFxUI(); startFx(); updateSaveUI();
+    toast(`${f.name} 효과를 ${st.on ? '켰어요' : '껐어요'}.`);
   });
-  panel.append(h('div', { class: 'switch-row' }, sw), maxMsg);
+  panel.append(h('section', { class: 'sec' },
+    h('div', { class: 'fx-head' }, h('div', { class: 'fx-name', id: 'fxn-' + f.key }, `${f.name} 효과`), h('div', { class: 'sw-wrap' }, swTxt, sw)),
+    countHelp, offNote));
 
-  const grid = h('div', { class: 'fx-grid' });
-  const slider = (key, label, min, max, fmt = (v) => v) => {
+  const detail = h('section', { class: 'sec' }, h('div', { class: 'sec-title' }, `${f.name} 상세 설정`));
+  const slider = (key, label, min, max, fmtFn = (v) => String(v)) => {
     const id = `fx-${f.key}-${key}`;
-    const out = h('output', { for: id }, fmt(st[key]));
-    const inp = h('input', { type: 'range', id, min, max, step: '1', value: st[key], 'aria-valuetext': String(fmt(st[key])) });
-    inp.addEventListener('input', () => { st[key] = +inp.value; out.textContent = fmt(st[key]); inp.setAttribute('aria-valuetext', String(fmt(st[key]))); saveFx(); });
-    grid.append(h('div', { class: 'field' }, h('label', { class: 'lbl', for: id }, label, out), inp));
+    const out = h('output', { for: id, class: 'out' }, fmtFn(st[key]));
+    const inp = h('input', { type: 'range', id, min, max, step: '1', value: st[key], 'aria-valuetext': fmtFn(st[key]) });
+    inp.addEventListener('input', () => { st[key] = +inp.value; out.textContent = fmtFn(st[key]); inp.setAttribute('aria-valuetext', fmtFn(st[key])); saveFx(); updateSaveUI(); });
+    detail.append(h('div', {}, h('div', { class: 'lbl-row' }, h('label', { class: 'lbl', for: id }, label), out), inp));
   };
   slider('amount', '양', 1, 10);
   slider('speed', '속도', 1, 10);
-  slider('size', '크기', 1, 3);
-  slider('wind', '바람', -5, 5, (v) => (v === 0 ? '없음' : v < 0 ? `왼쪽 ${-v}` : `오른쪽 ${v}`));
-  slider('sway', '흔들림', 0, 10);
-  panel.append(grid);
-  const segField = (key, title, names) => {
+  slider('size', '입자 크기', 1, 3, (v) => v + '배');
+  slider('wind', '바람 방향', -5, 5, (v) => (v === 0 ? '없음' : v < 0 ? `← 왼쪽 ${-v}` : `오른쪽 ${v} →`));
+  if (f.motion !== 'blink' || f.drift) slider('sway', '좌우 흔들림', 0, 10);
+  const area = (key, title, names) => {
     const hid = `fx-${f.key}-${key}-h`;
-    const seg = h('div', { class: 'seg', role: 'group', 'aria-labelledby': hid }, Object.entries(names).map(([v, n]) => h('button', { type: 'button', 'data-v': v }, n)));
-    panel.append(h('div', { class: 'field' }, h('h4', { id: hid }, title), seg));
+    const seg = h('div', { class: 'opts-2', role: 'group', 'aria-labelledby': hid, style: { gap: '8px' } }, Object.entries(names).map(([v, n]) => h('button', { type: 'button', class: 'btn', 'data-v': v }, n)));
+    detail.append(h('div', {}, h('div', { class: 'sec-title', id: hid, style: { marginBottom: '8px' } }, title), seg));
     segmented(seg, st[key], (v) => { st[key] = v; saveFx(); });
   };
-  segField('xr', '가로 위치', XR_NAMES);
-  if (usesY(f.key)) segField('yr', '세로 위치', YR_NAMES);
+  area('xr', '나타나는 가로 구역', XR_NAMES);
+  if (usesY(f.key)) area('yr', '나타나는 세로 구역', YR_NAMES);
+  detail.append(h('p', { class: 'help' }, usesY(f.key) ? '고른 구역 안에서 한쪽에 몰리지 않게 고르게 퍼져서 나타나요.' : '고른 가로 구역 안에서 한쪽에 몰리지 않게 고르게 퍼져요.'));
+  panel.append(detail);
+
   const ed = ColorListEditor({
-    title: `${f.name} 색`, min: 1, max: 8, colors: st.colors, store: fxStores[f.key],
-    note: '입자마다 이 목록에서 한 색을 골라 써요.',
+    title: '입자 색 (랜덤으로 섞여요)', itemWord: '입자 색', min: 1, max: 8, colors: st.colors,
+    store: new PaletteStore('pixel.palettes.fx.' + f.key, FX_PALETTES[f.key]), storeTitle: '추천 색 · 내 색 모음',
+    saveLabel: '지금 색을 이 효과의 색 모음에 저장',
+    countHelp: (n) => `입자마다 이 ${n}색 중 하나가 무작위로 쓰여요. 1~8개까지 고를 수 있어요.`,
     onChange: (c) => { st.colors = c; saveFx(); },
   });
   panel.append(ed.el);
   fxPanels.append(panel);
+  fxUI[f.key] = { tab, panel, sw, swTxt, countHelp, offNote, dot };
 });
-tabs(fxTabsEl, (v) => { fxSel = v; save('pixel.ui.fxtab', v); }).select(load('pixel.ui.fxtab', 'snow'));
+function selectFx(k, focus) {
+  fxSel = k; save('pixel.ui.fxtab', k);
+  FX.forEach((f) => {
+    const u = fxUI[f.key], onT = f.key === k;
+    u.tab.setAttribute('aria-selected', String(onT)); u.tab.tabIndex = onT ? 0 : -1; u.panel.hidden = !onT;
+  });
+  if (focus) fxUI[k].tab.focus();
+}
+FX.forEach((f, i) => {
+  const t = fxUI[f.key].tab;
+  t.addEventListener('click', () => selectFx(f.key));
+  t.addEventListener('keydown', (e) => {
+    const d = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 4, ArrowUp: -4 }[e.key];
+    if (d) { e.preventDefault(); selectFx(FX[(i + d + FX.length) % FX.length].key, true); }
+  });
+});
+selectFx(fxSel);
 
 function syncFxUI() {
   const keys = onKeys(S.fx);
   const full = keys.length >= MAX_ON;
   FX.forEach((f) => {
-    const { sw, maxMsg, tab } = fxSwitches[f.key];
+    const u = fxUI[f.key];
     const onNow = S.fx[f.key].on;
-    sw.setAttribute('aria-checked', String(onNow));
-    sw.disabled = !onNow && full;
-    maxMsg.textContent = !onNow && full ? `이펙트는 동시에 최대 ${MAX_ON}개까지 켤 수 있어요. 다른 이펙트를 먼저 꺼 주세요.` : '';
-    tab.querySelector('.tab-dot').textContent = onNow ? '●' : '';
-    tab.setAttribute('aria-label', `${f.name}${onNow ? ' (켜짐)' : ''}`);
+    u.sw.setAttribute('aria-checked', String(onNow));
+    u.sw.disabled = !onNow && full;
+    u.swTxt.textContent = onNow ? '켜짐' : '꺼짐';
+    u.offNote.hidden = onNow;
+    u.dot.hidden = !onNow;
+    u.tab.setAttribute('aria-label', `${f.name}${onNow ? ' (켜짐)' : ''}`);
+    u.countHelp.textContent = !onNow && full
+      ? `이미 ${MAX_ON}개가 켜져 있어요 (${keys.map((k) => FX_BY[k].name).join(', ')}). 최대 ${MAX_ON}개까지라서 하나를 끄면 켤 수 있어요.`
+      : `켜진 효과 ${keys.length}/${MAX_ON}개${keys.length ? ` (${keys.map((k) => FX_BY[k].name).join(', ')})` : ''} · 최대 ${MAX_ON}개까지 함께 켤 수 있어요.`;
   });
-  $('#fx-on-list').textContent = keys.length ? `켜진 이펙트: ${keys.map((k) => FX_BY[k].name).join(', ')} (${keys.length}/${MAX_ON})` : `켜진 이펙트가 없어요 (최대 ${MAX_ON}개)`;
-  const has = keys.length > 0;
-  $('#fx-save-body').hidden = !has;
-  $('#fx-save-why').textContent = has ? '움직이는 이펙트를 포함해서 저장해요.' : '이펙트를 하나 이상 켜면 이펙트와 함께 저장할 수 있어요. 「이펙트」 탭에서 켜 주세요.';
+  $('#gif-sec').hidden = keys.length === 0;
+  $('#fx-pause').hidden = keys.length === 0;
   const note = $('#fx-note');
   if (reducedMotion()) { note.hidden = false; note.textContent = '기기에서 「움직임 줄이기」를 켜 두어서 이펙트를 꺼 둔 채로 시작했어요. 「이펙트」 탭에서 켤 수 있어요.'; }
 }
 syncFxUI();
 
 // 미리보기 애니메이션
-let fxRaf = 0, fxT0 = 0;
+let fxRaf = 0, fxT0 = 0, paused = false, pausedT = 0, lastT = 0;
 function setupFxCanvas() {
   if (!S.result) return;
   const { u, W, H } = fxGrid(S.result.w, S.result.h);
-  // 효과 격자는 결과 칸의 u배. 넘치는 부분은 잘린다
   pvFx.width = W; pvFx.height = H;
   pvFx.style.width = (W * u / S.result.w) * 100 + '%';
   pvFx.style.height = (H * u / S.result.h) * 100 + '%';
+  if (paused) drawFxAt(pausedT);
+}
+function drawFxAt(t) {
+  const c = pvFx.getContext('2d');
+  c.clearRect(0, 0, pvFx.width, pvFx.height);
+  if (anyOn(S.fx)) drawFx(c, S.fx, pvFx.width, pvFx.height, t, 1);
 }
 function fxFrame(now) {
   fxRaf = requestAnimationFrame(fxFrame);
   if (!S.result) return;
-  const t = Math.floor(((now - fxT0) / 1000) * FPS) / FPS; // 뚝뚝 (steps)
-  if (t === fxFrame.last) return;
-  fxFrame.last = t;
-  const c = pvFx.getContext('2d');
-  c.clearRect(0, 0, pvFx.width, pvFx.height);
-  drawFx(c, S.fx, pvFx.width, pvFx.height, t, 1);
+  const t = Math.floor(((now - fxT0) / 1000) * FPS) / FPS;
+  if (t === lastT) return;
+  lastT = t;
+  drawFxAt(t);
 }
 function startFx() {
   cancelAnimationFrame(fxRaf);
   if (S.step !== 2 || !anyOn(S.fx)) { pvFx.getContext('2d').clearRect(0, 0, pvFx.width, pvFx.height); return; }
-  fxT0 = performance.now();
-  fxFrame.last = -1;
+  if (paused) { drawFxAt(pausedT); return; }
+  fxT0 = performance.now() - lastT * 1000;
+  lastT = -1;
   fxRaf = requestAnimationFrame(fxFrame);
 }
 function stopFx() { cancelAnimationFrame(fxRaf); }
+$('#fx-pause').addEventListener('click', (e) => {
+  paused = !paused;
+  if (paused) pausedT = Math.max(0, lastT);
+  else lastT = pausedT;
+  e.currentTarget.setAttribute('aria-pressed', String(paused));
+  e.currentTarget.textContent = paused ? '다시 재생' : '일시정지';
+  startFx();
+});
 document.addEventListener('visibilitychange', () => { if (document.hidden) stopFx(); else if (S.step === 2) startFx(); });
 
 // ================= 저장 =================
-let pngScale = +load('pixel.ui.pngScale', 8);
-segmented($('#png-scale'), pngScale, (v) => { pngScale = +v; save('pixel.ui.pngScale', pngScale); renderPreview(); });
-const baseName = () => safeName(S.src?.name, 'pixel');
-$('#save-png').addEventListener('click', async (e) => {
-  if (!S.result) return;
-  await busy(e.currentTarget, async () => {
-    const cv = artToCanvas(S.result, pngScale);
-    const name = `${baseName()}_${S.result.w}x${S.result.h}_x${pngScale}.png`;
-    download(await canvasBlob(cv), name);
-    toast(`PNG를 저장했어요 · ${name} (${cv.width}×${cv.height}px)`);
-  });
-});
+let fmt = load('pixel.ui.fmt', 'png');
+let scale = +load('pixel.ui.pngScale', 8);
+let gifLen = +load('pixel.ui.gifLen', 3);
+const fmtSetters = $$('.fmt-seg').map((el) => segmented(el, fmt, (v) => setFmt(v)));
+function setFmt(v) {
+  if (v === 'gif' && !anyOn(S.fx)) { fmtSetters.forEach((s) => s(fmt)); setSaveStatus('✕ GIF는 움직이는 이펙트가 있어야 만들 수 있어요. 「이펙트」 탭에서 효과를 켜 주세요.', true); return; }
+  fmt = v; save('pixel.ui.fmt', v); fmtSetters.forEach((s) => s(v)); updateSaveUI();
+}
+$('#scale-d').value = String(scale);
+$('#scale-d').addEventListener('change', (e) => { scale = +e.target.value; save('pixel.ui.pngScale', scale); updateSaveUI(); });
+segmented($('#gif-len'), gifLen, (v) => { gifLen = +v; save('pixel.ui.gifLen', gifLen); updateSaveUI(); });
+const fxIncl = $$('.fx-incl');
+fxIncl.forEach((cb) => cb.addEventListener('change', () => { fxIncl.forEach((x) => { x.checked = cb.checked; }); }));
 
-let gifLen = +load('pixel.ui.gifLen', 3), gifW = +load('pixel.ui.gifW', 512);
-segmented($('#gif-len'), gifLen, (v) => { gifLen = +v; save('pixel.ui.gifLen', gifLen); });
-segmented($('#gif-size'), gifW, (v) => { gifW = +v; save('pixel.ui.gifW', gifW); updateGifInfo(); });
+/** GIF 배율: 저장 크기를 따르되 가로 1024px 이하, 효과 픽셀이 정수가 되도록 */
 function gifScale() {
-  const { m } = fxGrid(S.result.w, S.result.h); // 효과 픽셀이 정수 픽셀이 되도록 m의 배수
-  return Math.max(m, Math.round(gifW / S.result.w / m) * m);
+  const { m } = fxGrid(S.result.w, S.result.h);
+  const k = Math.min(scale, Math.max(1, Math.floor(1024 / S.result.w)));
+  return Math.max(m, Math.floor(k / m) * m);
 }
-function updateGifInfo() {
+function updateSaveUI() {
   if (!S.result) return;
+  const hasFx = anyOn(S.fx);
+  if (!hasFx && fmt === 'gif') { fmt = 'png'; fmtSetters.forEach((s) => s('png')); }
+  $$('.fmt-seg [data-v=gif]').forEach((b) => b.setAttribute('aria-disabled', String(!hasFx)));
+  $$('.save-btn-main').forEach((b) => { b.textContent = fmt === 'gif' ? 'GIF 저장' : 'PNG 저장'; });
+  $$('.fx-incl-wrap').forEach((w) => { w.hidden = !(hasFx && fmt === 'png'); });
   const k = gifScale();
-  $('#gif-size-info').textContent = `GIF 크기: ${S.result.w * k} × ${S.result.h * k}px`;
+  const w = S.result.w * k, hh = S.result.h * k;
+  const est = Math.round((w * hh * gifLen * FPS * 0.12) / 1024);
+  $('#gif-est').textContent = `예상 용량 약 ${est >= 1024 ? (est / 1024).toFixed(1) + 'MB' : est + 'KB'} · ${w}×${hh}px · 끊김 없이 반복돼요`;
+  $('#gif-warn').hidden = est < 4096;
 }
-/** 이펙트 장면 한 장을 그린다 (k: 칸 하나의 픽셀 크기) */
+function setSaveStatus(t, bad) {
+  for (const el of [$('#save-status'), $('#save-status-m')]) {
+    el.classList.toggle('err', !!bad);
+    el.textContent = ''; requestAnimationFrame(() => { el.textContent = t; });
+  }
+}
+const baseName = () => safeName(S.src?.name, 'pixel');
+
 function fxScene(base, k, t, loop) {
   const r = S.result;
   const cv = makeCanvas(r.w * k, r.h * k);
@@ -466,55 +589,56 @@ function fxScene(base, k, t, loop) {
   drawFx(c, S.fx, W, H, t, u * k, loop);
   return cv;
 }
-$('#save-fx-png').addEventListener('click', async (e) => {
-  await busy(e.currentTarget, async () => {
+async function savePng() {
+  const withFx = anyOn(S.fx) && fxIncl[0].checked;
+  let cv;
+  if (withFx) {
+    const { m } = fxGrid(S.result.w, S.result.h);
+    const k = Math.max(m, Math.round(scale / m) * m);
+    cv = fxScene(artToCanvas(S.result, 1), k, paused ? pausedT : Math.max(1, lastT));
+  } else cv = artToCanvas(S.result, scale);
+  const name = `${baseName()}_${S.result.w}x${S.result.h}${withFx ? '_이펙트' : ''}.png`;
+  download(await canvasBlob(cv), name);
+  setSaveStatus(`✓ PNG를 저장했어요 · ${name} (${cv.width}×${cv.height}px)`);
+}
+async function saveGif() {
+  const prog = $$('.gif-prog')[0];
+  prog.hidden = false; prog.value = 0;
+  try {
     const k = gifScale();
-    const t = fxFrame.last > 0 ? fxFrame.last : 1;
-    const cv = fxScene(artToCanvas(S.result, 1), k, t);
-    const name = `${baseName()}_이펙트.png`;
-    download(await canvasBlob(cv), name);
-    toast(`지금 장면을 PNG로 저장했어요 · ${name} (${cv.width}×${cv.height}px)`);
-  });
-});
-$('#save-fx-gif').addEventListener('click', async (e) => {
-  if (!anyOn(S.fx)) return;
-  const prog = $('#gif-prog');
-  await busy(e.currentTarget, async () => {
-    prog.hidden = false; prog.value = 0;
-    try {
-      const k = gifScale();
-      const base = artToCanvas(S.result, 1);
-      const n = gifLen * FPS;
-      const frames = [];
-      const mapper = new PaletteMapper();
-      for (let i = 0; i < n; i++) {
-        const cv = fxScene(base, k, i / FPS, gifLen);
-        const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
-        mapper.scan(d);
-        frames.push(d);
-        prog.value = (i / n) * 0.4;
-        if (i % 4 === 0) await nextFrame();
-      }
-      const pal = mapper.seal();
-      const w = S.result.w * k, hh = S.result.h * k;
-      const gw = new GifWriter(w, hh, pal);
-      const idx = new Uint8Array(w * hh);
-      for (let i = 0; i < n; i++) {
-        mapper.index(frames[i], idx);
-        gw.addFrame(idx, { delay: Math.round(100 / FPS) });
-        prog.value = 0.4 + (i / n) * 0.6;
-        await nextFrame();
-      }
-      const blob = gw.finish();
-      const name = `${baseName()}_이펙트_${gifLen}초.gif`;
-      download(blob, name);
-      toast(`움직이는 GIF를 저장했어요 · ${name} (${gifLen}초 · ${w}×${hh}px)`);
-    } catch (err) {
-      console.error(err);
-      toast('GIF를 만들지 못했어요. 크기를 「작게」로 바꿔 다시 시도해 주세요.', 'err');
-    } finally { prog.hidden = true; }
-  });
-});
+    const base = artToCanvas(S.result, 1);
+    const n = gifLen * FPS;
+    const frames = [];
+    const mapper = new PaletteMapper();
+    for (let i = 0; i < n; i++) {
+      const cv = fxScene(base, k, i / FPS, gifLen);
+      const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
+      mapper.scan(d); frames.push(d);
+      prog.value = (i / n) * 0.4;
+      if (i % 4 === 0) await nextFrame();
+    }
+    const pal = mapper.seal();
+    const w = S.result.w * k, hh = S.result.h * k;
+    const gw = new GifWriter(w, hh, pal);
+    const idx = new Uint8Array(w * hh);
+    for (let i = 0; i < n; i++) {
+      mapper.index(frames[i], idx);
+      gw.addFrame(idx, { delay: Math.round(100 / FPS) });
+      prog.value = 0.4 + (i / n) * 0.6;
+      await nextFrame();
+    }
+    const name = `${baseName()}_이펙트_${gifLen}초.gif`;
+    download(gw.finish(), name);
+    setSaveStatus(`✓ 움직이는 GIF를 저장했어요 · ${name} (${gifLen}초 · ${w}×${hh}px)`);
+  } catch (err) {
+    console.error(err);
+    setSaveStatus('✕ GIF를 만들지 못했어요. 저장 크기나 길이를 줄여 다시 시도해 주세요.', true);
+  } finally { prog.hidden = true; }
+}
+$$('.save-btn-main').forEach((b) => b.addEventListener('click', (e) => {
+  if (!S.result) return;
+  busy(e.currentTarget, fmt === 'gif' ? saveGif : savePng);
+}));
 
 // ================= 시작 =================
 Editor.init({ go });
@@ -522,4 +646,3 @@ Pattern.init({ go, baseName });
 Game.init({ go, baseName });
 show1('empty');
 go(1, { noFocus: true });
-void RATIOS;
