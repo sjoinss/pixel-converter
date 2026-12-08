@@ -1,9 +1,10 @@
 // 픽셀 변환기 — 화면 흐름 / ① 올리기·자르기 / ② 변환·이펙트·저장 (목업 Main/Flow 구조)
 import { $, $$, h, clamp, toast, segmented, download, canvasBlob, safeName, busy, nextFrame, makeCanvas, reducedMotion, load, save } from './util.js';
-import { S, on, emit, saveFx, DEFAULT_CONV, ensureArt } from './state.js';
+import { S, on, emit, saveFx, DEFAULT_CONV, ensureArt, saveCustomDefs } from './state.js';
 import { loadImageFile, sampleImage, rotate, cropRect, rowsFor, cropPreview, convert, artToCanvas, cloneArt, LoadError } from './engine.js';
 import { ColorListEditor, PaletteStore, DEFAULT_PALETTES, FX_PALETTES } from './colorui.js';
-import { FX, FX_BY, MAX_ON, XR_NAMES, YR_NAMES, usesY, drawFx, fxGrid, FPS, anyOn, onKeys, SHAPES } from './effects.js';
+import { FX, FX_BY, MAX_ON, XR_NAMES, YR_NAMES, usesY, drawFx, fxGrid, anyOn, onKeys, SHAPES, MAX_CUSTOM, MOTIONS, registerCustom, unregisterCustom, defaultSettings } from './effects.js';
+import { FxMaker } from './fxmaker.js';
 import { GifWriter, PaletteMapper } from './gif.js';
 import * as Editor from './editor.js';
 import * as Pattern from './pattern.js';
@@ -412,7 +413,7 @@ function fxIcon(f) {
   return cv;
 }
 
-FX.forEach((f) => {
+function buildFx(f) {
   const st = S.fx[f.key];
   const dot = h('span', { class: 'fx-on-dot', 'aria-hidden': 'true' }, '켜짐');
   const tab = h('button', { type: 'button', role: 'tab', class: 'fx-tab', id: 'fxt-' + f.key, 'aria-controls': 'fxp-' + f.key, 'data-v': f.key },
@@ -429,9 +430,17 @@ FX.forEach((f) => {
     st.on = !st.on; saveFx(); syncFxUI(); startFx(); updateSaveUI();
     toast(`${f.name} 효과를 ${st.on ? '켰어요' : '껐어요'}.`);
   });
-  panel.append(h('section', { class: 'sec' },
+  const headSec = h('section', { class: 'sec' },
     h('div', { class: 'fx-head' }, h('div', { class: 'fx-name', id: 'fxn-' + f.key }, `${f.name} 효과`), h('div', { class: 'sw-wrap' }, swTxt, sw)),
-    countHelp, offNote));
+    countHelp, offNote);
+  if (f.custom) {
+    const editB = h('button', { type: 'button', class: 'btn' }, '✎ 모양 고치기');
+    const delB = h('button', { type: 'button', class: 'btn btn-danger' }, '✕ 이 이펙트 지우기');
+    editB.addEventListener('click', () => maker.open(FX_BY[f.key]));
+    delB.addEventListener('click', () => removeCustom(f.key));
+    headSec.append(h('p', { class: 'help' }, `내가 만든 이펙트 · 움직임: ${MOTIONS[f.motion]}${f.flip ? ' · 팔랑거림' : ''}${f.mix ? ' · 크기 섞기' : ''}`), h('div', { class: 'opts' }, editB, delB));
+  }
+  panel.append(headSec);
 
   const detail = h('section', { class: 'sec' }, h('div', { class: 'sec-title' }, `${f.name} 상세 설정`));
   const slider = (key, label, min, max, fmtFn = (v) => String(v)) => {
@@ -459,7 +468,7 @@ FX.forEach((f) => {
 
   const ed = ColorListEditor({
     title: '입자 색 (랜덤으로 섞여요)', itemWord: '입자 색', min: 1, max: 8, colors: st.colors,
-    store: new PaletteStore('pixel.palettes.fx.' + f.key, FX_PALETTES[f.key]), storeTitle: '추천 색 · 내 색 모음',
+    store: new PaletteStore('pixel.palettes.fx.' + f.key, FX_PALETTES[f.key] || [{ name: '처음 색', colors: f.colors.slice() }]), storeTitle: '추천 색 · 내 색 모음',
     saveLabel: '지금 색을 이 효과의 색 모음에 저장',
     countHelp: (n) => `입자마다 이 ${n}색 중 하나가 무작위로 쓰여요. 1~8개까지 고를 수 있어요.`,
     onChange: (c) => { st.colors = c; saveFx(); },
@@ -467,7 +476,60 @@ FX.forEach((f) => {
   panel.append(ed.el);
   fxPanels.append(panel);
   fxUI[f.key] = { tab, panel, sw, swTxt, countHelp, offNote, dot };
-});
+  tab.addEventListener('click', () => selectFx(f.key));
+  tab.addEventListener('keydown', (e) => {
+    const d = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 4, ArrowUp: -4 }[e.key];
+    if (!d) return;
+    e.preventDefault();
+    const i = FX.findIndex((x) => x.key === f.key);
+    selectFx(FX[(i + d + FX.length) % FX.length].key, true);
+  });
+}
+FX.forEach(buildFx);
+
+// ---------- 내 이펙트 ----------
+const addFxBtn = h('button', { type: 'button', class: 'btn btn-block', id: 'fx-add', style: { marginTop: '4px' } }, '＋ 내 이펙트 만들기 (도트 찍기)');
+const addFxHelp = h('p', { class: 'help' });
+const maker = FxMaker({ onSave: saveCustom, onCancel: () => addFxBtn.focus() });
+fxTabsEl.after(addFxBtn, addFxHelp);
+fxTabsEl.parentElement.after(maker.el);
+addFxBtn.addEventListener('click', () => maker.open(null));
+function syncAddBtn() {
+  const n = FX.filter((f) => f.custom).length;
+  addFxBtn.disabled = n >= MAX_CUSTOM;
+  addFxHelp.textContent = n >= MAX_CUSTOM ? `내 이펙트는 ${MAX_CUSTOM}개까지 만들 수 있어요. 하나를 지우면 새로 만들 수 있어요.` : `직접 찍은 도트 모양으로 이펙트를 만들어요 (${n}/${MAX_CUSTOM}개).`;
+}
+function dropFxUI(key) {
+  const u = fxUI[key]; if (!u) return;
+  u.tab.remove(); u.panel.remove(); delete fxUI[key];
+}
+function saveCustom(def, editingKey) {
+  const prevF = editingKey ? FX_BY[editingKey] : null;
+  def.colors = prevF ? prevF.colors : ['#FFE08A', '#FFFFFF', '#9FB0FF'];
+  const f = registerCustom(def);
+  if (!S.fx[f.key]) {
+    S.fx[f.key] = { ...defaultSettings(f.key), on: onKeys(S.fx).length < MAX_ON };
+  }
+  dropFxUI(f.key);
+  buildFx(f);
+  saveFx(); saveCustomDefs();
+  selectFx(f.key, true);
+  syncFxUI(); syncAddBtn(); startFx(); updateSaveUI();
+  toast(editingKey ? `「${f.name}」 모양을 고쳤어요.` : `「${f.name}」 이펙트를 만들었어요.${S.fx[f.key].on ? ' 바로 켜 두었어요.' : ' 켜진 이펙트가 3개라 꺼 둔 채로 추가했어요.'}`);
+}
+function removeCustom(key) {
+  const name = FX_BY[key].name;
+  unregisterCustom(key);
+  delete S.fx[key];
+  dropFxUI(key);
+  try { localStorage.removeItem('pixel.palettes.fx.' + key); localStorage.removeItem('pixel.palettes.fx.' + key + '.n'); } catch {}
+  saveFx(); saveCustomDefs();
+  selectFx('snow', true);
+  syncFxUI(); syncAddBtn(); startFx(); updateSaveUI();
+  toast(`「${name}」 이펙트를 지웠어요.`);
+}
+syncAddBtn();
+
 function selectFx(k, focus) {
   fxSel = k; save('pixel.ui.fxtab', k);
   FX.forEach((f) => {
@@ -476,14 +538,6 @@ function selectFx(k, focus) {
   });
   if (focus) fxUI[k].tab.focus();
 }
-FX.forEach((f, i) => {
-  const t = fxUI[f.key].tab;
-  t.addEventListener('click', () => selectFx(f.key));
-  t.addEventListener('keydown', (e) => {
-    const d = { ArrowRight: 1, ArrowLeft: -1, ArrowDown: 4, ArrowUp: -4 }[e.key];
-    if (d) { e.preventDefault(); selectFx(FX[(i + d + FX.length) % FX.length].key, true); }
-  });
-});
 selectFx(fxSel);
 
 function syncFxUI() {

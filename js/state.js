@@ -1,6 +1,12 @@
 // 앱 전체 상태 + 간단한 이벤트
 import { load, save, reducedMotion } from './util.js';
-import { FX, defaultSettings } from './effects.js';
+import { FX, defaultSettings, registerCustom } from './effects.js';
+
+// 내 이펙트 정의를 먼저 등록해야 설정을 불러올 수 있다
+for (const d of load('pixel.fx.custom', [])) { try { registerCustom(d); } catch {} }
+export function saveCustomDefs() {
+  save('pixel.fx.custom', FX.filter((f) => f.custom).map((f) => ({ key: f.key, name: f.name, motion: f.motion, flip: f.flip, mix: f.mix, rows: f.rows, colors: f.colors })));
+}
 
 export const DEFAULT_CONV = { cols: 48, mode: 'gray', grad: ['#111111', '#5E5E5E', '#B5B5B5', '#F4F4F0'], colors: 12, bright: 0, contrast: 0, dither: 'none' };
 

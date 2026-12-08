@@ -235,6 +235,17 @@ input.hue { -webkit-appearance: none; appearance: none; width: 100%; height: 14p
 .switch[aria-checked="true"]::after { left: 24px; }
 .switch:disabled { opacity: .5; }
 
+/* 내 이펙트 만들기 */
+.mk { background: var(--note); margin: 0 -20px; padding: 20px; border-top: 1px solid var(--line); }
+.mk input[type=text] { width: 100%; margin-top: 4px; }
+.dot-board { display: grid; gap: 2px; width: 100%; max-width: 300px; margin: 8px auto 0; padding: 6px; background: #1D2433; border-radius: 8px; touch-action: none; user-select: none; }
+.dot { aspect-ratio: 1; min-width: 0; padding: 0; border: 1px solid #3A4256; border-radius: 3px; background: #2A3245; cursor: pointer; }
+.dot[aria-pressed="true"] { background: #FFE08A; border-color: #FFE08A; }
+.dot:hover { border-color: #9FB0FF; }
+.dot:focus-visible { outline: 3px solid #9FB0FF; outline-offset: 0; position: relative; z-index: 1; }
+.mk-prev-row { display: flex; align-items: center; gap: 12px; }
+.mk-prev { image-rendering: pixelated; border-radius: 6px; flex: none; }
+
 /* ---------- 판 (③ ④ ⑤) ---------- */
 .board { overflow: auto; max-width: 100%; max-height: 560px; border-radius: 8px; background: #FFFFFF; padding: 8px; align-self: flex-start; touch-action: pan-x pan-y; position: relative; }
 .board canvas { display: block; image-rendering: pixelated; }

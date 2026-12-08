@@ -22,8 +22,8 @@ export const SHAPES = {
 
 export const FX = [
   { key: 'snow', name: '눈', motion: 'fall', colors: ['#FFFFFF', '#DCEBFF'], shapes: ['flake', 'cross3', 'dot', 'dot'], v: 7, density: 1 },
-  { key: 'leaf', name: '나뭇잎', motion: 'fall', flip: true, colors: ['#C8742B', '#8A5A22', '#B33A2E', '#D9A441'], shapes: ['leaf'], v: 6, density: 0.35 },
-  { key: 'petal', name: '벚꽃잎', motion: 'fall', flip: true, colors: ['#F4A7B9', '#FBD3DD', '#E88FA6'], shapes: ['petal'], v: 5, density: 0.4 },
+  { key: 'leaf', name: '나뭇잎', motion: 'fall', flip: true, mix: true, colors: ['#C8742B', '#8A5A22', '#B33A2E', '#D9A441'], shapes: ['leaf'], v: 6, density: 0.35 },
+  { key: 'petal', name: '벚꽃잎', motion: 'fall', flip: true, mix: true, colors: ['#F4A7B9', '#FBD3DD', '#E88FA6'], shapes: ['petal'], v: 5, density: 0.4 },
   { key: 'rain', name: '비', motion: 'fall', colors: ['#9DB8E8', '#6F93D6'], shapes: ['rain'], v: 45, density: 1.2 },
   { key: 'firefly', name: '반딧불이', motion: 'blink', colors: ['#F7E96B', '#C9F27A'], shapes: ['sq2'], v: 1, density: 0.25, drift: true },
   { key: 'star', name: '별빛', motion: 'blink', colors: ['#FFFFFF', '#FFF3B0'], shapes: ['sparkle', 'xstar', 'dot'], v: 1, density: 0.3, defY: 'top' },
@@ -31,6 +31,36 @@ export const FX = [
   { key: 'dust', name: '빛 가루', motion: 'float', colors: ['#FFF1C9', '#FFE08A'], shapes: ['dot'], v: 1, density: 0.6 },
 ];
 export const FX_BY = Object.fromEntries(FX.map((f) => [f.key, f]));
+
+// ---------- 내 이펙트 (사용자가 도트로 찍은 모양) ----------
+export const MOTIONS = { fall: '떨어짐', rise: '위로 올라감', blink: '깜빡임', float: '떠다님' };
+const BASE_V = { fall: 6, rise: 8, blink: 1, float: 1 };
+export const MAX_CUSTOM = 4;
+/** rows: ['.#.', '###'] 같은 도트 모양. 빈 줄·빈 칸은 잘라낸다 */
+export function trimRows(rows) {
+  let t = rows.length, b = -1, l = Infinity, r = -1;
+  rows.forEach((row, y) => [...row].forEach((ch, x) => { if (ch === '#') { t = Math.min(t, y); b = y; l = Math.min(l, x); r = Math.max(r, x); } }));
+  if (b < 0) return [];
+  return rows.slice(t, b + 1).map((row) => row.padEnd(r + 1, '.').slice(l, r + 1));
+}
+export function registerCustom(def) {
+  SHAPES['c:' + def.key] = M(def.rows);
+  const f = {
+    key: def.key, name: def.name, motion: def.motion, flip: !!def.flip, mix: !!def.mix, drift: def.motion === 'blink',
+    colors: def.colors.slice(), shapes: ['c:' + def.key], v: BASE_V[def.motion] || 6, density: def.motion === 'fall' || def.motion === 'rise' ? 0.45 : 0.3,
+    custom: true, rows: def.rows.slice(),
+  };
+  const i = FX.findIndex((x) => x.key === def.key);
+  if (i >= 0) FX[i] = f; else FX.push(f);
+  FX_BY[def.key] = f;
+  return f;
+}
+export function unregisterCustom(key) {
+  const i = FX.findIndex((x) => x.key === key);
+  if (i >= 0) FX.splice(i, 1);
+  delete FX_BY[key];
+  delete SHAPES['c:' + key];
+}
 export const MAX_ON = 3;
 export const XR = { all: [0, 100], left: [0, 40], center: [30, 70], right: [60, 100] };
 export const YR = { all: [0, 100], top: [0, 35], middle: [32, 68], bottom: [65, 100] };
@@ -94,7 +124,7 @@ function drawOne(ctx, f, s, W, H, t, px, loop) {
     let shape = SHAPES[f.shapes[Math.floor(rnd(i, 5) * f.shapes.length)]];
     // 나뭇잎·벚꽃잎: 입자마다 크기를 섞는다 (큰 잎 / 보통 잎 / 1~2픽셀 조각)
     let sz = size, slow = 1;
-    if (f.flip) {
+    if (f.mix) {
       const v = rnd(i, 8);
       if (v < 0.3) { shape = SHAPES[['dot', 'bit2', 'bit2d'][Math.floor(rnd(i, 9) * 3)]]; slow = 0.8; }
       else if (v > 0.78) sz = size + 1;
