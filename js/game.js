@@ -53,15 +53,10 @@ export function init(c) {
   $('#g-back').addEventListener('click', () => show('level'));
   // 중간 저장 / 불러오기
   $('#g-save').addEventListener('click', saveGame);
-  $('#g-load').addEventListener('click', () => loadGame());
+  const loadPref = () => loadGame(savedData('manual') ? 'manual' : undefined);
+  $('#g-load').addEventListener('click', loadPref);
   document.querySelector('#g-play .m-bar [data-act=save]').addEventListener('click', saveGame);
-  document.querySelector('#g-play .m-bar [data-act=load]').addEventListener('click', () => loadGame());
-  $('#lv-load').addEventListener('click', () => loadGame());
-  $('#s1-load').addEventListener('click', () => loadGame());
-  $('#lv-del').addEventListener('click', () => {
-    try { localStorage.removeItem(SAVE_KEY); } catch {}
-    renderSaved(); toast('저장한 게임을 지웠어요.');
-  });
+  document.querySelector('#g-play .m-bar [data-act=load]').addEventListener('click', loadPref);
   renderSaved();
   // 모바일 아래 메뉴: 접으면 색 번호만 보인다
   const fold = $('#m-game-fold');
@@ -123,7 +118,8 @@ export function init(c) {
   });
   cv.addEventListener('focus', () => { showCursor = true; draw(); });
   cv.addEventListener('blur', () => { showCursor = false; draw(); });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) pauseTimer(); else if (S.step === 5 && sub === 'play') startTimer(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden) { autoSaveNow(); pauseTimer(); } else if (S.step === 5 && sub === 'play') startTimer(); });
+  window.addEventListener('pagehide', autoSaveNow);
 }
 
 function msg(t, warn = false) {
@@ -150,7 +146,7 @@ function show(which) {
   $('#g-level').hidden = which !== 'level';
   $('#g-play').hidden = which !== 'play';
   $('#g-done').hidden = which !== 'done';
-  if (which !== 'play') pauseTimer();
+  if (which !== 'play') { autoSaveNow(); pauseTimer(); }
   if (which === 'level') renderLevel();
   if (which === 'play') { fitZoom(); renderPal(); draw(); updateProgress(); startTimer(); texNote(); setTimeout(() => cv.focus({ preventScroll: true }), 0); }
   if (which === 'done') { renderDone(); setTimeout(() => $('#done-h').focus(), 0); }
@@ -295,10 +291,11 @@ function commit(action) {
     msg(`✓ ${G.sel + 1}번 색을 다 칠했어요!${next >= 0 ? ` ${next + 1}번 색으로 넘어가요.` : ''}`);
     if (next >= 0) selectColor(next, true);
   }
-  if (G.order.length === G.n) finish();
+  if (G.order.length === G.n) finish(); else autoSave();
 }
 function undo() {
   if (!G || !G.undo.length) { msg('되돌릴 게 없어요.'); return; }
+  autoSave();
   const a = G.undo.pop();
   for (const i of a) { G.painted[i] = 0; G.left[G.art.idx[i]]++; }
   G.order.length -= a.length;
@@ -419,6 +416,8 @@ function draw() {
 }
 
 function finish() {
+  clearTimeout(autoTimer);
+  try { localStorage.removeItem(AUTO_KEY); } catch {}
   pauseTimer();
   G.done = true; G.time = G.elapsed;
   msg('✓ 다 칠했어요! 완성 화면으로 넘어가요.');
@@ -522,41 +521,77 @@ async function saveGif() {
 }
 void TEXTURES;
 
-// ---------------- 중간 저장 / 불러오기 ----------------
+// ---------------- 중간 저장 / 자동 저장 / 불러오기 ----------------
+// 직접 저장(SAVE_KEY)과 자동 저장(AUTO_KEY)은 칸이 따로라서 자동 저장이 직접 저장을 덮어쓰지 않는다
 const SAVE_KEY = 'pixel.game.save';
-function savedData() { const d = load(SAVE_KEY, null); return d && d.v === 1 && d.art ? d : null; }
+const AUTO_KEY = 'pixel.game.auto';
+const KIND_NAME = { auto: '자동 저장', manual: '직접 저장' };
+let autoTimer = 0;
+function savedData(kind = 'manual') { const d = load(kind === 'auto' ? AUTO_KEY : SAVE_KEY, null); return d && d.v === 1 && d.art ? d : null; }
+function savedList() {
+  return ['auto', 'manual'].map((k) => ({ kind: k, d: savedData(k) })).filter((x) => x.d).sort((a, b) => b.d.at - a.d.at);
+}
 function describe(d) {
   const pct = Math.floor((d.order.length / (d.art.w * d.art.h)) * 100);
   const dt = new Date(d.at);
   const when = `${dt.getMonth() + 1}월 ${dt.getDate()}일 ${String(dt.getHours()).padStart(2, '0')}:${String(dt.getMinutes()).padStart(2, '0')}`;
-  return `「${d.name}」 ${d.art.w}×${d.art.h}칸 · ${d.art.pal.length}색 · ${pct}% 칠함 · ${when} 저장`;
+  return `「${d.name}」 ${d.art.w}×${d.art.h}칸 · ${d.art.pal.length}색 · ${pct}% 칠함 · ${when}`;
 }
 function renderSaved() {
-  const d = savedData();
-  for (const [box, info] of [['#lv-saved', '#lv-saved-info'], ['#s1-saved', '#s1-saved-info']]) {
-    $(box).hidden = !d;
-    if (d) $(info).textContent = describe(d);
+  const list = savedList();
+  for (const [sel, primary, withDel] of [['#s1-saved', true, false], ['#lv-saved', false, true]]) {
+    const box = $(sel);
+    box.textContent = '';
+    box.hidden = !list.length;
+    if (!list.length) continue;
+    box.append(h('div', { class: 'sec-title' }, '저장한 게임'));
+    list.forEach(({ kind, d }, i) => {
+      const load1 = h('button', { type: 'button', class: 'btn' + (primary && i === 0 ? ' btn-primary' : '') }, primary ? '이어서 하기' : '불러오기');
+      load1.addEventListener('click', () => loadGame(kind));
+      const row = h('div', { class: 'opts' }, load1);
+      if (withDel) {
+        const del = h('button', { type: 'button', class: 'btn btn-danger', 'aria-label': `${KIND_NAME[kind]} 지우기` }, '지우기');
+        del.addEventListener('click', () => { try { localStorage.removeItem(kind === 'auto' ? AUTO_KEY : SAVE_KEY); } catch {} renderSaved(); toast(`${KIND_NAME[kind]}한 게임을 지웠어요.`); });
+        row.append(del);
+      }
+      box.append(h('p', { class: 'help ink' }, h('strong', {}, KIND_NAME[kind]), ` · ${describe(d)}`), row);
+    });
   }
   const gi = $('#g-save-info');
-  if (gi) gi.textContent = d ? `저장된 게임: ${describe(d)}` : '저장해 두면 나중에 이 기기에서 이어서 칠할 수 있어요. 저장 칸은 하나라서 새로 저장하면 덮어써요.';
+  if (gi) {
+    const a = savedData('auto'), m = savedData('manual');
+    gi.textContent = '칠할 때마다 자동으로 저장돼요. 「중간 저장」은 자동 저장과 따로 하나 더 남겨 둬요.'
+      + (m ? ` 직접 저장: ${describe(m)}.` : '') + (a ? ` 자동 저장: ${describe(a)}.` : '');
+  }
 }
-function saveGame() {
-  if (!G) return;
-  if (G.done) { msg('이미 다 칠한 그림이에요. 완성 화면에서 저장해 주세요.', true); return; }
-  const data = {
+function snapshot() {
+  return {
     v: 1, at: Date.now(), name: ctx0.baseName(),
     art: { w: G.w, h: G.h, pal: G.art.pal, idx: Array.from(G.art.idx) },
     order: G.order.slice(), hints: G.hints, hintsUsed: G.hintsUsed, wandLeft: G.wandLeft, wandUsed: G.wandUsed,
     elapsed: elapsed(), sel: G.sel,
   };
-  if (!save(SAVE_KEY, data)) { msg('✕ 저장하지 못했어요. 브라우저 저장 공간이 부족하거나 막혀 있어요.', true); return; }
+}
+/** 칠할 때마다 1초 뒤에 몰아서 자동 저장 */
+function autoSave() { clearTimeout(autoTimer); autoTimer = setTimeout(autoSaveNow, 1000); }
+function autoSaveNow() {
+  clearTimeout(autoTimer);
+  if (!G || G.done || !G.order.length) return;
+  if (save(AUTO_KEY, snapshot())) { const gi = $('#g-save-info'); if (gi && sub === 'play') renderSaved(); }
+}
+function saveGame() {
+  if (!G) return;
+  if (G.done) { msg('이미 다 칠한 그림이에요. 완성 화면에서 저장해 주세요.', true); return; }
+  if (!save(SAVE_KEY, snapshot())) { msg('✕ 저장하지 못했어요. 브라우저 저장 공간이 부족하거나 막혀 있어요.', true); return; }
   renderSaved();
   msg(`✓ 중간 저장했어요 (${Math.floor((G.order.length / G.n) * 100)}%). 「불러오기」로 언제든 이어서 할 수 있어요.`);
   toast('중간 저장했어요.');
 }
-function loadGame() {
-  const d = savedData();
-  if (!d) { toast('저장한 게임이 없어요. 게임 중에 「중간 저장」을 눌러 주세요.', 'warn'); return; }
+function loadGame(kind) {
+  const pick = kind ? { kind, d: savedData(kind) } : savedList()[0];
+  const d = pick && pick.d;
+  if (!d) { toast('저장한 게임이 없어요. 칠하면 자동으로 저장되고, 「중간 저장」으로 따로 남길 수도 있어요.', 'warn'); return; }
+  autoSaveNow();
   pauseTimer();
   const art = { w: d.art.w, h: d.art.h, pal: d.art.pal.slice(), idx: Uint16Array.from(d.art.idx) };
   const n = art.w * art.h;
@@ -575,5 +610,5 @@ function loadGame() {
   cursor = { x: 0, y: 0 }; gcs = 0;
   ctx0.refreshNav && ctx0.refreshNav();
   if (S.step !== 5) ctx0.go(5, { sub: 'play' }); else show('play');
-  msg(`✓ 저장한 게임을 불러왔어요 (${pct}%). 이어서 칠해 보세요.`);
+  msg(`✓ ${KIND_NAME[pick.kind]}한 게임을 불러왔어요 (${pct}%). 이어서 칠해 보세요.`);
 }
