@@ -6,9 +6,8 @@
 <title>픽셀 변환기 — 사진을 픽셀아트·도안·색칠 게임으로</title>
 <meta name="description" content="사진이나 그림을 픽셀아트로 바꾸고, 움직이는 이펙트, 비즈·십자수 도안, 칸 채우기 게임까지. 이미지는 브라우저 안에서만 처리돼요.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 8 8' shape-rendering='crispEdges'%3E%3Crect width='8' height='8' fill='%232F45C5'/%3E%3Crect x='2' y='2' width='2' height='2' fill='%23F5F3EB'/%3E%3Crect x='4' y='4' width='2' height='2' fill='%23F5F3EB'/%3E%3Crect x='4' y='2' width='2' height='2' fill='%239FB0FF'/%3E%3Crect x='2' y='4' width='2' height='2' fill='%239FB0FF'/%3E%3C/svg%3E">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;700&display=swap">
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
 <link rel="stylesheet" href="css/style.css">
 </head>
 <body>
@@ -240,6 +239,13 @@
               <div class="opts" id="gif-len" role="group" aria-labelledby="gif-len-h">
                 <button type="button" class="btn" data-v="2">2초</button><button type="button" class="btn" data-v="3">3초</button><button type="button" class="btn" data-v="5">5초</button>
               </div>
+            </div>
+            <div>
+              <div class="small-lbl" id="gif-fps-h">부드러움 (초당 프레임)</div>
+              <div class="opts" id="gif-fps" role="group" aria-labelledby="gif-fps-h">
+                <button type="button" class="btn" data-v="10">10fps</button><button type="button" class="btn" data-v="15">15fps</button><button type="button" class="btn" data-v="20">20fps</button>
+              </div>
+              <p class="help mt8">높을수록 움직임이 매끄럽지만 파일이 커져요.</p>
             </div>
             <p class="help ink" id="gif-est"></p>
             <p class="help warn" id="gif-warn" hidden>용량이 커요. 저장 크기나 길이를 줄이면 더 가벼워져요.</p>

@@ -19,7 +19,7 @@
   --warn: #8A4B00;
   --switch-off: #6B7080;
   --ring: 0 0 0 2px #FFFFFF, 0 0 0 4px #2F45C5;
-  font-family: 'Noto Sans KR', system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  font-family: 'Pretendard Variable', Pretendard, system-ui, -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
   color: var(--text);
   background: var(--bg);
   font-size: 16px;

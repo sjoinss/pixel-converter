@@ -354,7 +354,7 @@ function cellAt2(c, i, x, y) {
   else { c.strokeStyle = '#B7B2A0'; c.lineWidth = 0.5; c.strokeRect(x + 0.25, y + 0.25, gcs - 0.5, gcs - 0.5); }
   if (showNum && gcs >= 14) {
     c.fillStyle = same ? '#1D2433' : '#4A4F5E';
-    c.font = `700 ${Math.floor(gcs * (p >= 9 ? 0.42 : 0.5))}px 'Noto Sans KR', system-ui, sans-serif`;
+    c.font = `700 ${Math.floor(gcs * (p >= 9 ? 0.42 : 0.5))}px 'Pretendard Variable', Pretendard, system-ui, sans-serif`;
     c.textAlign = 'center'; c.textBaseline = 'middle';
     c.fillText(String(p + 1), x + gcs / 2, y + gcs / 2 + 0.5);
   }

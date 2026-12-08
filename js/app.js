@@ -541,6 +541,8 @@ document.addEventListener('visibilitychange', () => { if (document.hidden) stopF
 let fmt = load('pixel.ui.fmt', 'png');
 let scale = +load('pixel.ui.pngScale', 8);
 let gifLen = +load('pixel.ui.gifLen', 3);
+let gifFps = +load('pixel.ui.gifFps', 15);
+if (![10, 15, 20].includes(gifFps)) gifFps = 15;
 const fmtSetters = $$('.fmt-seg').map((el) => segmented(el, fmt, (v) => setFmt(v)));
 function setFmt(v) {
   if (v === 'gif' && !anyOn(S.fx)) { fmtSetters.forEach((s) => s(fmt)); setSaveStatus('✕ GIF는 움직이는 이펙트가 있어야 만들 수 있어요. 「이펙트」 탭에서 효과를 켜 주세요.', true); return; }
@@ -549,6 +551,7 @@ function setFmt(v) {
 $('#scale-d').value = String(scale);
 $('#scale-d').addEventListener('change', (e) => { scale = +e.target.value; save('pixel.ui.pngScale', scale); updateSaveUI(); });
 segmented($('#gif-len'), gifLen, (v) => { gifLen = +v; save('pixel.ui.gifLen', gifLen); updateSaveUI(); });
+segmented($('#gif-fps'), gifFps, (v) => { gifFps = +v; save('pixel.ui.gifFps', gifFps); updateSaveUI(); });
 const fxIncl = $$('.fx-incl');
 fxIncl.forEach((cb) => cb.addEventListener('change', () => { fxIncl.forEach((x) => { x.checked = cb.checked; }); }));
 
@@ -567,9 +570,9 @@ function updateSaveUI() {
   $$('.fx-incl-wrap').forEach((w) => { w.hidden = !(hasFx && fmt === 'png'); });
   const k = gifScale();
   const w = S.result.w * k, hh = S.result.h * k;
-  const est = Math.round((w * hh * gifLen * FPS * 0.12) / 1024);
-  $('#gif-est').textContent = `예상 용량 약 ${est >= 1024 ? (est / 1024).toFixed(1) + 'MB' : est + 'KB'} · ${w}×${hh}px · 끊김 없이 반복돼요`;
-  $('#gif-warn').hidden = est < 4096;
+  const est = Math.round((w * hh * gifLen * gifFps * 0.03) / 1024); // 실측 기준 (프레임 압축률 약 3%)
+  $('#gif-est').textContent = `예상 용량 약 ${est >= 1024 ? (est / 1024).toFixed(1) + 'MB' : Math.max(50, est) + 'KB'} · ${w}×${hh}px · ${gifFps}fps · 끊김 없이 반복돼요`;
+  $('#gif-warn').hidden = est < 10240;
 }
 function setSaveStatus(t, bad) {
   for (const el of [$('#save-status'), $('#save-status-m')]) {
@@ -607,11 +610,11 @@ async function saveGif() {
   try {
     const k = gifScale();
     const base = artToCanvas(S.result, 1);
-    const n = gifLen * FPS;
+    const n = gifLen * gifFps;
     const frames = [];
     const mapper = new PaletteMapper();
     for (let i = 0; i < n; i++) {
-      const cv = fxScene(base, k, i / FPS, gifLen);
+      const cv = fxScene(base, k, i / gifFps, gifLen);
       const d = cv.getContext('2d').getImageData(0, 0, cv.width, cv.height).data;
       mapper.scan(d); frames.push(d);
       prog.value = (i / n) * 0.4;
@@ -623,13 +626,15 @@ async function saveGif() {
     const idx = new Uint8Array(w * hh);
     for (let i = 0; i < n; i++) {
       mapper.index(frames[i], idx);
-      gw.addFrame(idx, { delay: Math.round(100 / FPS) });
+      // 1/100초 단위라 15fps(6.67)는 7·7·6처럼 나눠서 전체 길이를 정확히 맞춘다
+      const delay = Math.round(((i + 1) * 100) / gifFps) - Math.round((i * 100) / gifFps);
+      gw.addFrame(idx, { delay });
       prog.value = 0.4 + (i / n) * 0.6;
       await nextFrame();
     }
     const name = `${baseName()}_이펙트_${gifLen}초.gif`;
     download(gw.finish(), name);
-    setSaveStatus(`✓ 움직이는 GIF를 저장했어요 · ${name} (${gifLen}초 · ${w}×${hh}px)`);
+    setSaveStatus(`✓ 움직이는 GIF를 저장했어요 · ${name} (${gifLen}초 · ${gifFps}fps · ${w}×${hh}px)`);
   } catch (err) {
     console.error(err);
     setSaveStatus('✕ GIF를 만들지 못했어요. 저장 크기나 길이를 줄여 다시 시도해 주세요.', true);

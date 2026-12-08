@@ -16,6 +16,8 @@ export const SHAPES = {
   sq2: M(['##', '##']),
   sparkle: M(['.#.', '###', '.#.']),
   xstar: M(['#.#', '.#.', '#.#']),
+  bit2: M(['##']),
+  bit2d: M(['#.', '.#']),
 };
 
 export const FX = [
@@ -78,25 +80,32 @@ function drawOne(ctx, f, s, W, H, t, px, loop) {
   const [yl, yh] = YR[s.yr] || YR.all;
   const area = W * H;
   const n = clamp(Math.round((s.amount / 5) * f.density * area / 90), 1, 500);
-  const margin = 3 * size + 2;
-  const put = (shape, x, y, color, mirror, alpha = 1) => {
+  const margin = 3 * (size + 1) + 2;
+  const put = (shape, x, y, color, mirror, alpha = 1, sz = size) => {
     ctx.globalAlpha = alpha;
     ctx.fillStyle = color;
     for (const [cx, cy] of shape.cells) {
       const mx = mirror ? shape.w - 1 - cx : cx;
-      ctx.fillRect((x + mx * size) * px, (y + cy * size) * px, size * px, size * px);
+      ctx.fillRect((x + mx * sz) * px, (y + cy * sz) * px, sz * px, sz * px);
     }
   };
   for (let i = 0; i < n; i++) {
     const color = s.colors[Math.floor(rnd(i, 7) * s.colors.length)];
-    const shape = SHAPES[f.shapes[Math.floor(rnd(i, 5) * f.shapes.length)]];
-    const sw = shape.w * size, sh = shape.h * size;
+    let shape = SHAPES[f.shapes[Math.floor(rnd(i, 5) * f.shapes.length)]];
+    // 나뭇잎·벚꽃잎: 입자마다 크기를 섞는다 (큰 잎 / 보통 잎 / 1~2픽셀 조각)
+    let sz = size, slow = 1;
+    if (f.flip) {
+      const v = rnd(i, 8);
+      if (v < 0.3) { shape = SHAPES[['dot', 'bit2', 'bit2d'][Math.floor(rnd(i, 9) * 3)]]; slow = 0.8; }
+      else if (v > 0.78) sz = size + 1;
+    }
+    const sw = shape.w * sz, sh = shape.h * sz;
     if (f.motion === 'fall' || f.motion === 'rise') {
       // 가로: 황금비 저불일치 수열로 고르게, 시작 시점은 섞는다
       const gx = frac(0.5 + i * 0.6180339887);
       const x0 = ((xl + (xh - xl) * gx) / 100) * W;
       const span = H + margin * 2;
-      let v = f.v * (0.65 + 0.7 * rnd(i, 2)) * speedK * (f.key === 'rain' ? 1 : 0.8 + size * 0.2);
+      let v = f.v * (0.65 + 0.7 * rnd(i, 2)) * speedK * (f.key === 'rain' ? 1 : 0.8 + sz * 0.2) * slow;
       if (loop) v = Math.max(1, Math.round((v * loop) / span)) * span / loop;
       const travel = rnd(i, 1) * span + v * t;
       let y = (travel % span) - margin;
@@ -113,7 +122,7 @@ function drawOne(ctx, f, s, W, H, t, px, loop) {
         const fr = 2.2 * speedK;
         mirror = Math.floor(t * fr + rnd(i, 6) * 2) % 2 === 1;
       }
-      put(shape, Math.round(x), Math.round(y), color, mirror);
+      put(shape, Math.round(x), Math.round(y), color, mirror, 1, sz);
     } else {
       const bx = ((xl + (xh - xl) * frac(0.5 + i * 0.7548776662)) / 100) * W;
       const by = ((yl + (yh - yl) * frac(0.5 + i * 0.5698402910)) / 100) * H;
